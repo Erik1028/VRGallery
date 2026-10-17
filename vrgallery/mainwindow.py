@@ -915,6 +915,42 @@ class MainWindow(QMainWindow):
         return (f"\n\n⚠ This photo was taken in a {label} instance — the people in it "
                 "did not necessarily expect it to leave that group.")
 
+    def act_send_ipod(self, items):
+        """Shrink the photos to the iPod's 320 x 240 and copy them onto an iPod
+        running Encore OS (see ipodexport)."""
+        from . import ipodexport
+        photos = [i for i in items if not getattr(i, "is_video", False)]
+        if not photos:
+            self.toast("Only photos go to the iPod, not recordings.", "info")
+            return
+        drives = ipodexport.find_ipods()
+        if len(drives) == 1:
+            drive = drives[0]
+        elif drives:
+            drive, ok = QInputDialog.getItem(self, "Send to iPod", "iPod:", drives, 0, False)
+            if not ok:
+                return
+        else:
+            drive = QFileDialog.getExistingDirectory(
+                self, "No iPod found in disk mode: pick its drive")
+            if not drive:
+                return
+        bridge = self.bridge
+        dest = ipodexport.photo_root(drive)
+        self.toast(f"Sending {len(photos)} photo{'s' if len(photos) != 1 else ''} to the iPod…",
+                   "info")
+
+        def job():
+            copied, skipped, failed = ipodexport.send(photos, drive)
+            parts = [f"{copied} copied to {dest}"]
+            if skipped:
+                parts.append(f"{skipped} already there")
+            if failed:
+                parts.append(f"{failed} failed")
+            bridge.toast.emit("iPod: " + ", ".join(parts), "err" if failed else "ok")
+
+        self._run_bg(job)
+
     def _run_bg(self, fn):
         """Run a blocking job off the GUI thread; it reports through bridge.toast."""
         import threading
@@ -1156,6 +1192,9 @@ class MainWindow(QMainWindow):
         act_xmp = m.addAction(icons.qicon("edit", style.PAL["dim"], 16),
                               "Write XMP sidecar" + ("s" if len(items) > 1 else ""))
         act_xmp.triggered.connect(lambda: self.act_write_sidecars(items))
+        act_ipod = m.addAction(icons.qicon("send", style.PAL["dim"], 16),
+                               "Send to iPod (Encore OS)")
+        act_ipod.triggered.connect(lambda: self.act_send_ipod(items))
         m.addSeparator()
         act_del = m.addAction(icons.qicon("trash", style.PAL["danger"], 16), "Recycle")
         act_del.triggered.connect(lambda: self.act_recycle(items, after=page.refresh))
