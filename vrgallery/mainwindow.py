@@ -5,7 +5,7 @@ import tempfile
 from datetime import datetime
 
 from PySide6.QtCore import (QAbstractNativeEventFilter, QObject, QSize, Qt, QThreadPool,
-                            QTimer)
+                            QTimer, Signal)
 from PySide6.QtGui import QIcon, QImage, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QInputDialog,
                                QLabel, QMainWindow, QMenu, QMessageBox, QPushButton,
@@ -46,6 +46,12 @@ NAV = [
     ("stats", "Statistics", "chart"),
     ("cleanup", "Cleanup", "zap"),
 ]
+
+class _IpodSignals(QObject):
+    """From the copying thread to the progress window."""
+    step = Signal(int, int)
+    done = Signal(int, int, int)
+
 
 class _Follow(QObject):
     """Calls back whenever a widget is resized."""
@@ -935,21 +941,59 @@ class MainWindow(QMainWindow):
                 self, "No iPod found in disk mode: pick its drive")
             if not drive:
                 return
-        bridge = self.bridge
         dest = ipodexport.photo_root(drive)
-        self.toast(f"Sending {len(photos)} photo{'s' if len(photos) != 1 else ''} to the iPod…",
-                   "info")
+        known = ipodexport.already_there(drive)
+        fresh = [p for p in photos if ipodexport.target_name(p).lower() not in known]
+        if not fresh:
+            self.toast(f"All {len(photos)} are already on the iPod.", "ok")
+            return
+        from PySide6.QtWidgets import QProgressDialog
+        dlg = QProgressDialog(self)
+        dlg.setWindowTitle("Send to iPod")
+        dlg.setLabelText(self._ipod_label(0, len(fresh), len(photos) - len(fresh)))
+        dlg.setCancelButtonText("Cancel")
+        dlg.setRange(0, len(fresh))
+        dlg.setMinimumDuration(0)
+        dlg.setAutoClose(False)
+        dlg.setAutoReset(False)
+        dlg.setValue(0)
+        dlg.show()
+        ui = _IpodSignals(self)
+        stop = {"now": False}
+        dlg.canceled.connect(lambda: stop.__setitem__("now", True))
+        ui.step.connect(lambda n, t: (dlg.setValue(n), dlg.setLabelText(
+            self._ipod_label(n, t, len(photos) - len(fresh)))))
 
-        def job():
-            copied, skipped, failed = ipodexport.send(photos, drive)
+        def finished(copied, skipped, failed):
+            stopped = stop["now"]        # read first: closing the window says "canceled"
+            dlg.canceled.disconnect()
+            dlg.close()
             parts = [f"{copied} copied to {dest}"]
             if skipped:
                 parts.append(f"{skipped} already there")
             if failed:
                 parts.append(f"{failed} failed")
-            bridge.toast.emit("iPod: " + ", ".join(parts), "err" if failed else "ok")
+            if stopped:
+                parts.append("stopped")
+            self.toast("iPod: " + ", ".join(parts), "err" if failed else "ok")
+            ui.deleteLater()
+
+        ui.done.connect(finished)
+
+        def job():
+            copied, skipped, failed = ipodexport.send(
+                fresh, drive, progress=lambda n, t: ui.step.emit(n, t),
+                cancelled=lambda: stop["now"], known=known)
+            ui.done.emit(copied, skipped + len(photos) - len(fresh), failed)
 
         self._run_bg(job)
+
+    @staticmethod
+    def _ipod_label(done, total, already):
+        text = f"Shrinking to 320 × 240 and copying… {done} / {total}"
+        if already:
+            text += f"\n{already} already on the iPod: skipped"
+        return text
 
     def _run_bg(self, fn):
         """Run a blocking job off the GUI thread; it reports through bridge.toast."""

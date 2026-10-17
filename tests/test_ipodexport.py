@@ -61,3 +61,27 @@ def test_a_broken_file_is_counted_not_left_half_written(tmp_path):
     assert ipodexport.send([Item(str(bad), "2026-10-01")], str(ipod)) == (0, 0, 1)
     album = ipod / "Photos" / "VRChat 2026-10"
     assert not any(p.suffix == ".part" for p in album.iterdir())
+
+
+def test_a_photo_already_in_another_album_is_known_and_skipped(tmp_path):
+    """Sent once, it is recognised wherever it is on the iPod -- moved to
+    another album, or filed under a different month."""
+    ipod = tmp_path / "ipod"
+    (ipod / "Photos" / "Favourites").mkdir(parents=True)
+    (ipod / "Photos" / "Favourites" / "b.jpg").write_bytes(b"x")
+    src = _photo(tmp_path, "b.png", (640, 480))
+    assert "b.jpg" in ipodexport.already_there(str(ipod))
+    assert ipodexport.send([Item(src, "2026-10-01")], str(ipod)) == (0, 1, 0)
+    assert not (ipod / "Photos" / "VRChat 2026-10").exists()
+
+
+def test_cancel_stops_before_the_next_photo(tmp_path):
+    ipod = tmp_path / "ipod"
+    ipod.mkdir()
+    items = [Item(_photo(tmp_path, f"c{i}.png", (400, 300)), "2026-10-01") for i in range(4)]
+    seen = []
+    copied, skipped, failed = ipodexport.send(
+        items, str(ipod), progress=lambda n, t: seen.append((n, t)),
+        cancelled=lambda: len(seen) >= 2)
+    assert (copied, skipped, failed) == (2, 0, 0)
+    assert seen == [(1, 4), (2, 4)]

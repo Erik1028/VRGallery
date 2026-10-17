@@ -9,8 +9,8 @@ folders that exists at the root of the iPod's disk: /Fotók, /Fotok, /Photos,
 So each photo is shrunk to fit 320 x 240 (aspect kept: 320 x 180 for 16:9),
 saved as a plain baseline JPEG, and copied into an album per month --
 "VRChat 2026-10" -- under that folder. Nothing on the iPod is ever
-overwritten: a photo already there is skipped, so sending the same ones again
-only adds what is missing.
+overwritten: a photo already anywhere in that folder (any album, by name) is
+skipped, so sending the same ones again only adds what is missing.
 """
 import ctypes
 import os
@@ -72,21 +72,41 @@ def shrink(src, dst):
     os.replace(tmp, dst)
 
 
-def send(items, drive, progress=None):
-    """Shrink and copy `items` (objects with .path and .taken_at) onto `drive`.
-    -> (copied, already_there, failed)."""
+def already_there(drive):
+    """The names of every photo already in Encore OS's photo folder, in any
+    album -- so a photo sent once is known wherever it ended up."""
+    names = set()
     root = photo_root(drive)
+    for _dir, _subs, files in os.walk(root):
+        for f in files:
+            names.add(f.lower())
+    return names
+
+
+def target_name(item):
+    return os.path.splitext(os.path.basename(item.path))[0] + ".jpg"
+
+
+def send(items, drive, progress=None, cancelled=None, known=None):
+    """Shrink and copy `items` (objects with .path and .taken_at) onto `drive`.
+    -> (copied, already_there, failed). `progress(done, total)` is called after
+    each photo; `cancelled()` returning True stops before the next one."""
+    root = photo_root(drive)
+    known = already_there(drive) if known is None else known
     copied = skipped = failed = 0
     for n, it in enumerate(items, 1):
+        if cancelled is not None and cancelled():
+            break
+        name = target_name(it)
         folder = os.path.join(root, album_for(getattr(it, "taken_at", "") or ""))
-        name = os.path.splitext(os.path.basename(it.path))[0] + ".jpg"
         dst = os.path.join(folder, name)
         try:
-            if os.path.exists(dst):
+            if name.lower() in known or os.path.exists(dst):
                 skipped += 1
             else:
                 os.makedirs(folder, exist_ok=True)
                 shrink(it.path, dst)
+                known.add(name.lower())
                 copied += 1
         except Exception:
             failed += 1
