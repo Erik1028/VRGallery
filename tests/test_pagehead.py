@@ -69,24 +69,27 @@ def test_every_page_has_the_floating_header(window, key):
 
 
 @pytest.mark.parametrize("key", HEADED)
-def test_the_header_hovers_flush_with_the_top_of_the_page(window, key):
-    """Not in the layout, and no sliver of content peeking over it."""
+def test_the_header_is_a_row_above_what_scrolls(window, key):
+    """The Modern look's header is a toolbar row IN the page's layout (Erik's
+    pick, 2026-10-17, in place of the floating glass): it starts at the top of
+    the page and the content starts under it -- nothing passes beneath."""
     page, head = _head(window, key)
-    app_ = QApplication.instance()
-    app_.processEvents()
-    head.place()
-    assert head.geometry().top() == 0
-    vp = head._scroller.viewport()
-    right = vp.mapTo(page, QPoint(vp.width(), 0)).x()
-    assert head.geometry().right() <= right, f"{key}'s header lies on the scrollbar"
-
-
-@pytest.mark.parametrize("key", HEADED)
-def test_the_page_leaves_room_for_its_own_header(window, key):
-    """Whatever scrolls has to start below the glass, not behind it."""
-    _page, head = _head(window, key)
     QApplication.instance().processEvents()
-    assert head.reserved() >= head.bar.sizeHint().height()
+    assert head._inline, f"{key}'s header floats over its content"
+    assert head.mapTo(page, QPoint(0, 0)).y() == 0
+    vp = head._scroller.viewport()
+    assert vp.mapTo(page, QPoint(0, 0)).y() >= head.height(), \
+        f"{key}'s content starts under its header"
+
+
+def test_the_toolbar_row_leaves_the_window_strip_its_room(window):
+    """The live pill and the window buttons sit over the row's right end."""
+    from vrgallery.widgets import TitleBar
+    page, head = _head(window, "all")
+    QApplication.instance().processEvents()
+    head._placed = None
+    head.place()
+    assert head.row.contentsMargins().right() >= TitleBar.room(head.width())
 
 
 def test_a_header_with_no_controls_does_not_collapse_to_nothing():
@@ -99,8 +102,11 @@ def test_a_header_with_no_controls_does_not_collapse_to_nothing():
     assert head._tight == head._open
 
 
-def test_a_header_with_controls_collapses_to_clear_the_tallest_one():
+def test_a_header_with_controls_collapses_to_clear_the_tallest_one(monkeypatch):
+    """The floating header -- the Windows 95 look's -- still collapses."""
     from PySide6.QtWidgets import QWidget
+    from vrgallery import style
+    monkeypatch.setattr(style, "CLASSIC", True)
     page = QWidget()
     head = widgets.PageHead(page, "Moments")
     btn = head.add(widgets.ghost_btn("Rescan", "refresh"))

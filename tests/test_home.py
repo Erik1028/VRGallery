@@ -963,12 +963,11 @@ def test_the_world_is_the_title_and_nothing_else(home, monkeypatch):
     assert "VRCHAT" in pill._sub.tag
 
 
-def test_a_long_world_name_is_not_cut_when_there_is_room(home, monkeypatch):
-    """The name in Erik's screenshot, in a 1400 px window: the pill takes the
-    width the name asks for, up to its cap, before anything is elided. (On
-    Windows the name fits whole at about 245 px; the offscreen platform the
-    tests run on draws a far wider fallback font, so the fit itself is checked
-    on screen, and this holds the growing.)"""
+def test_on_the_toolbar_row_the_pill_keeps_its_width_and_the_tooltip_the_name(home, monkeypatch):
+    """The pill shares the page toolbar's row (2026-10-17): it keeps one width
+    there, so the row does not reflow as names change; a long name elides and
+    the tooltip carries all of it."""
+    from vrgallery.widgets import TitleBar
     win, _page = home
     pill = win.live_pill
     _game(monkeypatch, False)
@@ -980,14 +979,9 @@ def test_a_long_world_name_is_not_cut_when_there_is_room(home, monkeypatch):
         return sit
     monkeypatch.setattr(win.db, "last_sitting", named)
     pill.refresh(force=True)
-    for _ in range(10):
-        QApplication.instance().processEvents()
-    t = pill._title
-    need = t.fontMetrics().horizontalAdvance(LONG_WORLD)
-    chrome = pill.width() - t.width()
-    assert t.text() == LONG_WORLD
-    assert pill.width() >= min(pill.MAX_W, need + chrome), (
-        "the pill is %d px and the name wanted %d" % (pill.width(), need + chrome))
+    assert pill.width() == TitleBar.PILL_W
+    assert pill._title.text() == LONG_WORLD
+    assert LONG_WORLD in pill.toolTip()
 
 
 def test_the_pill_does_not_shift_as_the_clock_ticks(home, monkeypatch):

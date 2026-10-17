@@ -158,8 +158,19 @@ QPushButton#WinBtn, QPushButton#WinCloseBtn {{
 }}
 QPushButton#WinBtn:hover {{ background: {P['hover']}; }}
 QPushButton#WinCloseBtn:hover {{ background: {P['danger']}; }}
-#PageHeaderTitle {{ font-size: 21px; font-weight: 600; }}
-#PageHeaderSub {{ color: {P['dim']}; font-size: 12px; }}
+#PageHeaderTitle {{ font-size: 20px; font-weight: 600; }}
+#PageHeaderSub {{ color: {P['faint']}; font-size: 11px; }}
+/* the page toolbar's segmented control: one container, the picked one tinted */
+#SegCtl {{
+    background: {P['surface']}; border: 1px solid {P['border']}; border-radius: 11px;
+}}
+#SegCtl QPushButton#PillBtn {{
+    background: transparent; border: none; border-radius: 8px;
+    padding: 5px 10px; color: {P['dim']}; font-size: 12px; font-weight: 600;
+}}
+#SegCtl QPushButton#PillBtn:hover {{ background: {P['hover']}; color: {P['text']}; }}
+#SegCtl QPushButton#PillBtn:checked {{ background: {mix(A, 0.22)}; color: {P['text']}; }}
+#SegCtl QPushButton#PillBtn:checked:hover {{ background: {mix(A, 0.30)}; color: {P['text']}; }}
 #SectionLabel {{
     color: {P['faint']}; font-size: 10px; font-weight: 600;
     letter-spacing: 1.2px; text-transform: uppercase;
@@ -231,12 +242,12 @@ QLineEdit:focus {{ border-color: {A}; }}
 /* the header floats over the photos, so its controls are translucent too --
    a solid fill there would punch opaque holes in the glass */
 QLineEdit#SearchBox {{
-    border-radius: 16px; padding: 7px 12px 7px 32px;
-    background: {mix('#161a26', 0.55)}; border-color: {mix('#303748', 0.7)};
+    border-radius: 10px; padding: 6px 12px 6px 32px;
+    background: {P['surface']}; border-color: {P['border']};
 }}
-QLineEdit#SearchBox:focus {{ background: {mix('#161a26', 0.8)}; }}
+QLineEdit#SearchBox:focus {{ background: {P['surface']}; border-color: {A}; }}
 #GlassBarChild QComboBox, QComboBox#OnGlass {{
-    background: {mix('#161a26', 0.55)}; border-color: {mix('#303748', 0.7)};
+    background: {P['surface']}; border-color: {P['border']};
 }}
 QSpinBox {{
     background: {P['surface']}; border: 1px solid {P['border']};

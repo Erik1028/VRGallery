@@ -176,15 +176,20 @@ def test_closing_it_gives_the_room_back(grid):
 # ----------------------------------------------------- and what sits under it
 
 def test_the_grid_leaves_room_for_the_new_row(grid):
-    """The photographs scroll UNDER the header, so the blank row at the top of
-    the model is the only thing keeping the first of them out from behind it."""
-    gap = grid.model._shape[1]
-    bar_h = grid.filter_bar.sizeHint().height()
+    """The header is a toolbar row above the grid now (2026-10-17), and the
+    filter row opens inside it: it pushes the grid down, so no photograph is
+    ever behind it. (While the header floated, the blank row at the top of the
+    model was what kept them out.)"""
+    from PySide6.QtCore import QPoint
+    head = grid.headwrap
     grid.btn_filter.setChecked(True)
     settle()
-    assert grid.model._shape[1] - gap == bar_h, (
-        f"the grid's top gap stayed at {grid.model._shape[1]}: the first row "
-        f"of photographs is behind the filter bar")
+    assert grid.filter_bar.isVisible()
+    head_bottom = head.mapTo(grid, QPoint(0, 0)).y() + head.height()
+    top = grid.view.viewport().mapTo(grid, QPoint(0, 0)).y()
+    assert top >= head_bottom, (
+        f"the grid starts at {top} and the header ends at {head_bottom}: the "
+        f"first row of photographs is behind the filter bar")
 
 
 def test_making_room_does_not_throw_you_back_to_the_top(grid):

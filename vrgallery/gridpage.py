@@ -377,7 +377,11 @@ class GridPage(QWidget):
         self.filter = PhotoFilter()
         self.title_text = "Photos"
         self._rows = []
-        self.level = "day"          # 'year' | 'month' | 'day'
+        # Photos opens on All (Erik, 2026-10-17); the level picked there is
+        # kept for when Photos is opened again after a drill-down, which shows
+        # its photos by day
+        self.level = "all"          # 'year' | 'month' | 'day' | 'all'
+        self._photos_level = "all"
         self._level_year = ""       # which year the Months level is showing
         self._levels_on = False     # only the Photos page browses by period
 
@@ -413,7 +417,7 @@ class GridPage(QWidget):
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
             b.setProperty("level", key)
-            b.setChecked(key == "day")
+            b.setChecked(key == "all")
             self.level_group.addButton(b)
             lv.addWidget(b)
         self.level_group.buttonClicked.connect(
@@ -624,6 +628,10 @@ class GridPage(QWidget):
         if not levels:
             self.level = "day"
             self._level_year = ""
+        elif self.level != self._photos_level and self._photos_level != "month":
+            self.level = self._photos_level
+            for b in self.level_group.buttons():
+                b.setChecked(b.property("level") == self.level)
         blocked = self.search.blockSignals(True)
         self.search.setText(f.text)
         self.search.blockSignals(blocked)
@@ -662,6 +670,8 @@ class GridPage(QWidget):
     def set_level(self, level, year=""):
         """Zoom the library: 'year' -> 'month' -> 'day' -> 'all'."""
         self.level = level
+        if self._levels_on:
+            self._photos_level = level
         if level != "month" or year:
             self._level_year = year
         for b in self.level_group.buttons():

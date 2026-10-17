@@ -114,8 +114,11 @@ def test_what_gets_dropped_comes_back_when_there_is_room(window, app):
     assert head._dropped, "nothing gave way in the narrowest window there is"
     assert page.search.isVisible(), "the search box must never be the thing that goes"
 
-    window.resize(1600, 900)
+    # the row shares its line with the window strip (pill + window buttons),
+    # so "room for everything" is a wide window
+    window.resize(2400, 900)
     app.processEvents()
+    head._placed = None
     head.place()
     assert not head._dropped, "the controls did not come back when there was room"
 

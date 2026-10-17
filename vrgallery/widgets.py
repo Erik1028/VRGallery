@@ -666,6 +666,7 @@ class GlassBar(QFrame):
 
     def __init__(self, parent=None, radius=0, tint=None, tint_alpha=None):
         super().__init__(parent)
+        self.flat = False        # the page toolbar: no glass, its row paints
         self._glass_source = None
         self._radius = radius
         self._tint = tint
@@ -747,6 +748,8 @@ class GlassBar(QFrame):
         return pm
 
     def paintEvent(self, ev):
+        if self.flat:
+            return
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         p.setRenderHint(QPainter.SmoothPixmapTransform, True)
@@ -812,18 +815,29 @@ class ElidedLabel(QLabel):
 
 
 class PageHead(QWidget):
-    """The floating glass header every page wears.
+    """Every page's header: its title and its controls.
 
-    It is not in the page's layout: it hovers over the scrolling surface so the
-    content slides underneath and shows through the frosting. The page reserves
-    the same amount of room at the top of its content -- which is why
-    `reserved()` reports the OPEN height even while the bar is collapsed. If the
-    reservation followed the animation, the content would jump while scrolling.
+    In the Modern look it is a TOOLBAR ROW (2026-10-17, Erik picked it from four
+    concepts to replace the floating "liquid glass" header): one solid row at
+    the very top of the page, on the same line as the window's own strip -- the
+    live pill and the window buttons, which sit over the row's right end (see
+    MainWindow._place_strip; `right_room` is how much of the row they take). A
+    1 px divider closes it and the content starts under it. It sits IN the
+    page's layout, so nothing scrolls under it and nothing collapses.
+
+    The Windows 95 look keeps the original: a bar hovering over the scrolling
+    surface, the page reserving `reserved()` px for it at the top of its
+    content, flat there (see classic.py).
     """
 
     MARGIN = 8            # leaves the window's own rounded border visible
     COLLAPSE_AT = 60      # px of scroll before the title gives up its room
     PAD_OPEN, PAD_TIGHT = 10, 6
+    BAR_H = 64            # the toolbar row: its middle is the sidebar brand's
+    TOP_PAD = 10          # air between the divider and the first content
+    # px at the right of the row that the window's own strip (pill + window
+    # buttons) sits over; set by the main window, from the page's width
+    right_room = staticmethod(lambda width: 0)
 
     viewport_resized = Signal()
 
@@ -841,10 +855,13 @@ class PageHead(QWidget):
         self._title_fit = 10 ** 6   # what `fit` will spare the title
         self._title_open = 1.0      # ...and what `apply_collapse` leaves of it
 
-        if style.CLASSIC:
-            self.MARGIN = 0      # flush and flat: 1995 had no floating panels
+        self._toolbar = not style.CLASSIC
+        self._inline = False
+        if style.CLASSIC or self._toolbar:
+            self.MARGIN = 0      # flush: no floating panel in either look
         col = QVBoxLayout(self)
-        col.setContentsMargins(0, 0, 0, self.MARGIN)   # room for the shadow
+        # the toolbar's 1 px is its divider; the floating bar's MARGIN, its shadow
+        col.setContentsMargins(0, 0, 0, 1 if self._toolbar else self.MARGIN)
         col.setSpacing(0)
         self.bar = GlassBar(self, radius=16)
         col.addWidget(self.bar)
@@ -855,6 +872,12 @@ class PageHead(QWidget):
         row = QHBoxLayout(self.bar)
         row.setContentsMargins(24, self.PAD_OPEN, 24, self.PAD_OPEN)
         row.setSpacing(10)
+        if self._toolbar:
+            self.bar.flat = True
+            self.bar.setFixedHeight(self.BAR_H)
+            row.setContentsMargins(24, 0, 24, 0)
+            row.setSpacing(6)
+            self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.row = row
         self.titlecol = QWidget()
         tc = QVBoxLayout(self.titlecol)
@@ -880,6 +903,8 @@ class PageHead(QWidget):
         self._title_fx.setOpacity(1.0)
         self.titlecol.setGraphicsEffect(self._title_fx)
         row.addWidget(self.titlecol)
+        if self._toolbar:
+            row.setAlignment(self.titlecol, Qt.AlignVCenter)   # title + subtitle, together
         row.addStretch(1)
         self._stretch = row.count() - 1     # left of here is the title side
 
@@ -891,6 +916,17 @@ class PageHead(QWidget):
     # ---- filling it ----
     def add_left(self, w, spacing=0, drop=0):
         """Put a widget between the title and the gap, e.g. a segmented control."""
+        if self._toolbar:
+            # a row of pills is ONE segmented control on the toolbar: a single
+            # calm container, the picked one tinted
+            pills = [b for b in w.findChildren(QPushButton) if b.objectName() == "PillBtn"]
+            if len(pills) >= 2 and w.layout() is not None:
+                w.setObjectName("SegCtl")
+                w.setAttribute(Qt.WA_StyledBackground, True)
+                w.layout().setContentsMargins(3, 3, 3, 3)
+                w.layout().setSpacing(2)
+                w.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+                spacing = 10 if spacing else 0
         if spacing:
             self.row.insertSpacing(self._stretch, spacing)
             self._stretch += 1
@@ -970,6 +1006,24 @@ class PageHead(QWidget):
         from the controls, so it has to happen after they are in.
         """
         self._scroller = scroller
+        if self._toolbar:
+            # into the page, above what scrolls: nothing passes under it. At the
+            # very top of the page's own column, wherever in it the scroller
+            # sits (the photo grid's is nested beside its rail)
+            from PySide6.QtWidgets import QBoxLayout
+            lay = self.page.layout()
+            if isinstance(lay, QBoxLayout) and lay.direction() == QBoxLayout.TopToBottom:
+                lay.insertWidget(0, self)
+                self._inline = True
+            scroller.viewport().installEventFilter(self)
+            self.measure()
+            self._can_collapse = False
+            if reserve_in is not None:
+                m = reserve_in.contentsMargins()
+                reserve_in.setContentsMargins(m.left(), self.reserved(),
+                                              m.right(), m.bottom())
+            self.place()
+            return self
         self.bar.set_glass_source(scroller.viewport())
         scroller.viewport().installEventFilter(self)
         scroller.verticalScrollBar().valueChanged.connect(self._sync)
@@ -1001,6 +1055,9 @@ class PageHead(QWidget):
 
     def reserved(self):
         """How much room the page must leave free at the top."""
+        if self._toolbar:
+            # in the page's layout, above the content: only the air under it
+            return self.TOP_PAD if self._inline else self.sizeHint().height() + self.TOP_PAD
         h = getattr(self, "_open", None) or self.bar.sizeHint().height()
         if self._extra is not None and self._extra.isVisible():
             h += self._extra.sizeHint().height()
@@ -1010,8 +1067,10 @@ class PageHead(QWidget):
         """How tall it is at this moment, for placing whatever sits under it.
 
         The widget already includes the gap it casts its shadow into, so this is
-        just its height.
+        just its height. The toolbar row is above the scroller, not over it.
         """
+        if self._toolbar and self._inline:
+            return 0
         return self.height()
 
     def paintEvent(self, ev):
@@ -1023,9 +1082,43 @@ class PageHead(QWidget):
         is repainted on every frame the bar is, because the bar's own corners
         are transparent and Qt has to put something under them.
         """
+        if self._toolbar:
+            # solid ground, one hairline under the row (and under the filter
+            # row when it is open, since both are inside this widget)
+            p = QPainter(self)
+            p.fillRect(self.rect(), QColor(style.PAL["bg"]))
+            p.setPen(QPen(QColor(style.PAL["border"]), 1))
+            y = self.height() - 1
+            p.drawLine(0, y, self.width(), y)
+            p.end()
+            return
         shadow = self._shadow_pixmap()
         if shadow is not None:
             QPainter(self).drawPixmap(0, 0, shadow)
+
+    # the toolbar row IS the top of the window now: an empty spot on it moves
+    # the window, a double click maximises -- as the title bar does
+    def mousePressEvent(self, ev):
+        if self._toolbar and ev.button() == Qt.LeftButton:
+            handle = self.window().windowHandle()
+            if handle is not None:
+                handle.startSystemMove()
+                ev.accept()
+                return
+        super().mousePressEvent(ev)
+
+    def mouseDoubleClickEvent(self, ev):
+        tb = getattr(self.window(), "titlebar", None)
+        if self._toolbar and ev.button() == Qt.LeftButton and tb is not None:
+            tb.toggle_max()
+            ev.accept()
+            return
+        super().mouseDoubleClickEvent(ev)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        if self._toolbar:
+            self.place()
 
     def _shadow_pixmap(self):
         if style.CLASSIC:
@@ -1169,6 +1262,21 @@ class PageHead(QWidget):
     def place(self):
         if self._scroller is None:
             return
+        if self._toolbar:
+            if not self._inline:         # a page without a column layout
+                self.setGeometry(0, 0, self.page.width(), self.sizeHint().height())
+                self.raise_()
+            room = int(PageHead.right_room(self.width()))
+            key = (self.width(), room, len(self._denied),
+                   self.lab_title.text(), self.lab_sub.text(),
+                   tuple(bool(getattr(w, "isChecked", None) and w.isChecked())
+                         for _prio, w in self._optional))
+            if key == self._placed:
+                return
+            self._placed = key
+            self.row.setContentsMargins(24, 0, 24 + room, 0)
+            self.fit()
+            return
         # Bound to the VIEWPORT, so the bar clears the scrollbar and anything
         # else in the gutter rather than lying across it. Flush with the top: an
         # inset leaves a sliver of scrolled content peeking over the bar, which
@@ -1260,7 +1368,7 @@ class PageHead(QWidget):
         """Hook: the page moves whatever else floats over the same scroller."""
 
     def _sync(self, _v=0):
-        if not self._can_collapse or self._scroller is None:
+        if self._toolbar or not self._can_collapse or self._scroller is None:
             return
         want = self._scroller.verticalScrollBar().value() > self.COLLAPSE_AT
         if want == self._collapsed:
@@ -1416,9 +1524,20 @@ class TitleBar(QFrame):
     window.
     """
 
-    # Tall enough for the live pill in its middle (44 px and a margin). It was
-    # 28 when it held nothing but the three window buttons.
-    HEIGHT = 52
+    # The height of the page toolbar row it sits on the right end of (Modern):
+    # the live pill in its middle, the window buttons in its top corner. It was
+    # 28 when it held nothing but the three window buttons, then 52 as a strip
+    # of its own above the pages.
+    HEIGHT = 64
+    PILL_W = 264          # the live pill on the toolbar row
+    PILL_GAP = 12
+    BTNS_W = 3 * 40 + 2 * 2
+    WIDE_AT = 1000        # page width from which the row has room for the pill
+
+    @classmethod
+    def room(cls, width):
+        """How much of a page's toolbar row the strip covers at this width."""
+        return cls.BTNS_W + (cls.PILL_W + cls.PILL_GAP if width >= cls.WIDE_AT else 0) + 8
 
     def __init__(self, window):
         super().__init__(window)

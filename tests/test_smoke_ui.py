@@ -192,6 +192,7 @@ def test_the_timeline_rail_lands_on_the_month_it_shows(window, app):
     QTest.qWaitForWindowExposed(window)
     window.activate("all")
     page = window.page_grid
+    page.set_level("day")          # Photos opens on All; the rail reads days
     page.refresh()
     app.processEvents()
     page._refresh_rail()
@@ -300,6 +301,7 @@ def test_the_day_header_sticks_only_once_you_have_scrolled_past_it(window, app):
     QTest.qWaitForWindowExposed(window)
     window.activate("all")
     page = window.page_grid
+    page.set_level("day")          # Photos opens on All; days have headers
     app.processEvents()
 
     bar = page.view.verticalScrollBar()
@@ -331,100 +333,6 @@ def test_the_day_header_sticks_only_once_you_have_scrolled_past_it(window, app):
     page._sync_sticky()
     assert page.sticky.isHidden()
     page._level_clicked("day")
-    window.hide()
-
-
-def test_the_grid_scrolls_under_the_floating_header(window, app):
-    """The header is glass, so the photos have to actually be behind it.
-
-    The grid fills the page and a spacer row of the header's height keeps the
-    first day from starting life hidden underneath.
-    """
-    from PySide6.QtCore import QPoint
-    from PySide6.QtTest import QTest
-    from vrgallery.gridmodel import KIND_SPACER, KindRole
-    from vrgallery.widgets import Glass
-
-    _many_photos(window.db)
-    window.resize(1200, 820)
-    window.show()
-    QTest.qWaitForWindowExposed(window)
-    window.activate("all")
-    page = window.page_grid
-    app.processEvents()
-
-    h = page.head_height()
-    assert h > 20
-    assert page.model.index(0, 0).data(KindRole) == KIND_SPACER
-    # the view reaches the top of the page: there is content under the header
-    assert page.view.mapTo(page, QPoint(0, 0)).y() == 0
-    assert page.headwrap.geometry().top() == 0   # flush: no sliver above it
-    # it must not lie across the scrollbar or the rail
-    vp = page.view.viewport()
-    assert page.headwrap.geometry().right() <= vp.mapTo(page, QPoint(vp.width(), 0)).x()
-
-    # nothing is hidden at rest: the first real row starts below the header
-    first = page.view.visualRect(page.model.index(1, 0))
-    assert first.top() >= h - 2, "the first day would sit under the header"
-
-    # scrolled, photos really are behind the bar, and the glass samples them
-    bar = page.view.verticalScrollBar()
-    bar.setValue(int(bar.maximum() * 0.3))
-    app.processEvents()
-    vw = page.view.viewport().width()
-    behind = None
-    for y in range(4, h, 3):                 # the layout has gaps; probe a few points
-        for x in (12, vw // 3, vw // 2):
-            ix = page.view.indexAt(QPoint(x, y))
-            if ix.isValid():
-                behind = ix
-                break
-        if behind is not None:
-            break
-    assert behind is not None, "nothing scrolled under the header"
-    sampled, offset, _luma, _k = Glass.sample(page.headbar, page.view.viewport())
-    assert sampled is not None and not sampled.isNull()
-    window.hide()
-
-
-def test_the_header_shrinks_once_you_are_scrolled_in(window, app):
-    """And the grid must not jump while it does."""
-    from PySide6.QtTest import QTest
-
-    _many_photos(window.db)
-    window.resize(1200, 820)
-    window.show()
-    QTest.qWaitForWindowExposed(window)
-    window.activate("all")
-    page = window.page_grid
-    app.processEvents()
-
-    open_h = page.headbar.height()
-    reserved = page.head_height()
-    assert page.titlecol.maximumWidth() > 0
-    head = page.headwrap
-    assert not head._collapsed
-
-    bar = page.view.verticalScrollBar()
-    bar.setValue(head.COLLAPSE_AT + 40)
-    app.processEvents()
-    assert head._collapsed
-    page._apply_collapse(1.0)                 # skip to the end of the animation
-    assert page.headbar.height() < open_h, "the header did not shrink"
-    assert page.titlecol.maximumWidth() == 0
-    assert head._title_fx.opacity() == 0.0
-    # what the grid leaves free must NOT follow it, or the content jumps
-    assert page.head_height() == reserved
-    # and the pinned day follows the header down to its new height
-    assert page.head_now() < reserved
-
-    bar.setValue(0)
-    app.processEvents()
-    assert not head._collapsed
-    page._apply_collapse(0.0)
-    assert page.headbar.height() == open_h
-    assert page.titlecol.maximumWidth() > 0
-    assert page.head_height() == reserved
     window.hide()
 
 
@@ -774,3 +682,20 @@ def test_filters_apply_without_error(window):
     page.btn_filter.setChecked(True)
     page._apply_filters()
     page._clear_filters()
+
+
+def test_photos_opens_on_all_and_comes_back_to_what_you_picked(window, app):
+    """Erik, 2026-10-17: All is the default on Photos. A drill-down (a world,
+    a person) shows its photos by day; opening Photos again goes back to the
+    level picked there, not to the drill-down's days."""
+    window.activate("all")
+    page = window.page_grid
+    assert page.level == "all"
+    assert [b.property("level") for b in page.level_group.buttons() if b.isChecked()] == ["all"]
+    page.set_level("month")
+    page.set_level("year")
+    window.push_world("wrld_x", "Some world")
+    assert page.level == "day"
+    window.activate("all")
+    assert page.level == "year"
+    assert [b.property("level") for b in page.level_group.buttons() if b.isChecked()] == ["year"]

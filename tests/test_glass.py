@@ -138,28 +138,6 @@ def test_the_depth_pools_at_the_bottom_not_all_the_way_round(panel):
     assert Glass.SHADE_BOTTOM > Glass.SHADE_SIDE > Glass.SHADE_TOP
 
 
-def test_a_floating_header_casts_a_shadow(app):
-    """Without one it reads as painted onto the page, not held above it."""
-    page = QWidget()
-    page.resize(700, 400)
-    head = widgets.PageHead(page, "Photos")
-    head.add(widgets.ghost_btn("Rescan", "refresh"))
-    head.setGeometry(8, 0, 600, head.sizeHint().height())
-    page.show()
-    app.processEvents()
-    assert head.height() > head.bar.height(), "no room below the bar to cast onto"
-
-    shadow = head._shadow_pixmap()
-    assert shadow is not None
-    img = shadow.toImage()
-    below = head.bar.geometry().bottom() + 2
-    assert 0 <= below < img.height()
-    assert QColor(img.pixel(img.width() // 2, below)).alpha() > 0, "nothing under the bar"
-    page.hide()
-    page.deleteLater()
-    app.processEvents()
-
-
 # ------------------------------------------------------------------ the cost
 
 def test_a_frame_is_one_blit(panel):
@@ -186,21 +164,6 @@ def test_a_backdrop_that_is_not_moving_is_not_rebuilt(panel):
     assert same is first, "it rebuilt itself to arrive at the same picture"
     moved = Glass.surface(bar, source, 16, None, None, stamp=8)
     assert moved is not first, "a moved backdrop must rebuild"
-
-
-def test_the_stamp_reaches_the_glass_from_the_scrollbar(app):
-    """The bar cannot know its backdrop moved unless something tells it."""
-    from PySide6.QtWidgets import QScrollArea
-
-    page = QWidget()
-    scroll, _holder, box = widgets.scroll_body(page)
-    head = widgets.PageHead(page, "Photos")
-    head.add(widgets.ghost_btn("Rescan", "refresh"))
-    head.attach(scroll, reserve_in=box)
-    before = head.bar._stamp
-    scroll.verticalScrollBar().setRange(0, 1000)
-    scroll.verticalScrollBar().setValue(430)
-    assert head.bar._stamp != before, "scrolling did not invalidate the glass"
 
 
 def test_the_sample_reaches_past_the_panel_and_is_kept_whole(panel):
@@ -266,3 +229,17 @@ def test_the_rim_never_samples_past_what_was_captured(panel):
         band = min(band, min(w, h) / 2.0 - 1.0)
         mag = min(band * Glass.MAG_FRAC, Glass.MAG_MAX, Glass.MARGIN - 1.0)
         assert mag <= Glass.MARGIN - 1.0, f"{w}x{h} reaches outside the sample"
+
+
+def test_the_page_header_is_no_longer_glass(app):
+    """Erik, 2026-10-17: the liquid glass at the top had to go. The header is a
+    solid toolbar row now: no glass source, no shadow under it. (The toast and
+    the selection bar still float on glass.)"""
+    page = QWidget()
+    scroll, _holder, box = widgets.scroll_body(page)
+    head = widgets.PageHead(page, "Photos")
+    head.add(widgets.ghost_btn("Rescan", "refresh"))
+    head.attach(scroll, reserve_in=box)
+    assert head.bar.flat
+    assert head.bar._glass_source is None
+    assert head._shadow_pixmap() is None or head._toolbar

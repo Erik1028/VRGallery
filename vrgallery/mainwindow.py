@@ -4,7 +4,7 @@ import re
 import tempfile
 from datetime import datetime
 
-from PySide6.QtCore import (QAbstractNativeEventFilter, QSize, Qt, QThreadPool,
+from PySide6.QtCore import (QAbstractNativeEventFilter, QObject, QSize, Qt, QThreadPool,
                             QTimer)
 from PySide6.QtGui import QIcon, QImage, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QInputDialog,
@@ -46,6 +46,20 @@ NAV = [
     ("stats", "Statistics", "chart"),
     ("cleanup", "Cleanup", "zap"),
 ]
+
+class _Follow(QObject):
+    """Calls back whenever a widget is resized."""
+
+    def __init__(self, watched, callback):
+        super().__init__(watched)
+        self._cb = callback
+        watched.installEventFilter(self)
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == ev.Type.Resize:
+            self._cb()
+        return False
+
 
 def restart_args(argv):
     """The command line a restarted copy gets: the library it was opened on
@@ -173,7 +187,13 @@ class MainWindow(QMainWindow):
             self.statusbar.add(self.live_pill)
             self.statusbar.add_grip(self)
         else:
-            self.titlebar.set_center(self.live_pill)
+            self.live_pill.setFixedWidth(widgets.TitleBar.PILL_W)
+            self._pill_slot = QWidget()
+            sl = QHBoxLayout(self._pill_slot)
+            sl.setContentsMargins(0, 0, widgets.TitleBar.PILL_GAP, 0)
+            sl.addWidget(self.live_pill)
+            self.titlebar.set_center(self._pill_slot)
+            self._place_strip()
         self.page_grid = GridPage(self, self.cache)
         self.page_memories = MemoriesPage(self, self.cache)
         self.page_albums = AlbumsPage(self, self.cache)
@@ -343,14 +363,20 @@ class MainWindow(QMainWindow):
         rl.addWidget(side)
 
         # ---------------- pages ----------------
+        # The window's strip -- the live pill and the window buttons -- is the
+        # right end of each page's toolbar row: it floats over it, and the row
+        # leaves it room (PageHead.right_room). Nothing else sits above the pages.
         col = QWidget()
         cv = QVBoxLayout(col)
         cv.setContentsMargins(0, 0, 0, 0)
         cv.setSpacing(0)
-        cv.addWidget(self.titlebar)
         self.stack = QStackedWidget()
         cv.addWidget(self.stack, 1)
         rl.addWidget(col, 1)
+        self.titlebar.setParent(col)
+        self.titlebar.lab.hide()
+        widgets.PageHead.right_room = staticmethod(widgets.TitleBar.room)
+        self._strip_follow = _Follow(col, self._place_strip)
         return root
 
     def _classic_shell(self):
@@ -411,6 +437,22 @@ class MainWindow(QMainWindow):
         self.statusbar.add(self.lab_status, 1)
         vl.addWidget(self.statusbar)
         return root
+
+    def _place_strip(self):
+        """The strip over the right end of the page's toolbar row: as wide as
+        PageHead.right_room says, the pill only where the row has room for it."""
+        if style.CLASSIC:
+            return
+        tb = self.titlebar
+        col = tb.parentWidget()
+        if col is None:
+            return
+        slot = getattr(self, "_pill_slot", None)
+        if slot is not None:
+            slot.setVisible(col.width() >= widgets.TitleBar.WIDE_AT)
+        w = widgets.TitleBar.room(col.width())
+        tb.setGeometry(col.width() - w, 0, w, widgets.TitleBar.HEIGHT)
+        tb.raise_()
 
     def _open_photo_folder(self):
         folders = [f for f in self.cfg.folders if os.path.isdir(f)]
