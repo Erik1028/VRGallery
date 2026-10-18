@@ -289,7 +289,7 @@ def test_choosing_windows_95_saves_it_and_offers_a_restart(modern, monkeypatch):
     assert modern.cfg.get("skin") == "win95"
     assert asked and "restart" in asked[0].lower()
     assert not restarted, "restarted although the answer was No"
-    assert [b.isChecked() for _k, b in s._skins] == [False, True]
+    assert [b.isChecked() for _k, b in s._skins] == [False, True, False]
     monkeypatch.setattr(pages.QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
     s._set_skin("win95")             # asked again, and this time Yes
     assert restarted == [1]

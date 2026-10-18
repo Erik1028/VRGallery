@@ -1606,8 +1606,8 @@ class MainWindow(QMainWindow):
         # and GetWindowLong on a null handle silently does nothing.
         global _SNAP_INSTALLED
         if not self._snap_ready:
-            if style.CLASSIC:
-                winutil.round_corners(int(self.winId()), False)   # 1995 was square
+            if style.square():
+                winutil.round_corners(int(self.winId()), False)   # 1995 was square, the HUD cuts
             self._snap_ready = winutil.snap_styles(int(self.winId()))
             if self._snap_ready:
                 _SNAP_FILTER.watch(int(self.winId()))
@@ -1632,7 +1632,7 @@ class MainWindow(QMainWindow):
             gap = 0 if self.isMaximized() else self.EDGE
             lay.setContentsMargins(gap, gap, gap, gap)
             lay.setSpacing(self.EDGE)
-            winutil.round_corners(self.winId(), not self.isMaximized())
+            winutil.round_corners(self.winId(), not self.isMaximized() and not style.square())
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)

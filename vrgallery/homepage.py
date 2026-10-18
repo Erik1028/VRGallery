@@ -549,7 +549,7 @@ class HomePage(QWidget):
         db = self.main.db
         days = db.distinct_days()
         box = QWidget()
-        row = widgets.FlowLayout(box, 0, 12, 12)
+        row = widgets.FlowLayout(box, 0, 12, 12, fill=True)
         c1 = widgets.StatCard("image")
         c1.set(fmt.count_label(total), "photographs")
         c2 = widgets.StatCard("film")

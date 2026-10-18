@@ -43,6 +43,24 @@ DEFAULT_PALETTE = "midnight"
 # is the 1995 palette whatever theme is saved, and the accent is navy.
 CLASSIC = False
 
+# The Cyber look, after OrbitOverlay's (see cyber.py). The same start-up rule:
+# set once by set_cyber before anything is built; while it is on, PAL is the
+# HUD's palette whatever theme is saved, and the accent is its cyan.
+CYBER = False
+
+
+def set_cyber(on):
+    global CYBER
+    CYBER = bool(on)
+    if CYBER:
+        from . import cyber
+        PAL.update(cyber.PAL)
+
+
+def square():
+    """Square window corners: both 1995 and the HUD cut their own."""
+    return CLASSIC or CYBER
+
 
 def set_classic(on):
     global CLASSIC
@@ -62,8 +80,8 @@ def apply_palette(key):
     by the caller; see MainWindow.set_palette.
     """
     key = key if key in PALETTES else DEFAULT_PALETTE
-    if CLASSIC:
-        return key                   # 1995 has one palette; the choice waits
+    if CLASSIC or CYBER:
+        return key                   # 1995 and the HUD have one palette each; the choice waits
     PAL.update({k: v for k, v in PALETTES[key].items()
                 if k not in ("label", "swatch")})
     return key
@@ -86,6 +104,9 @@ def accent(cfg_accent):
     if CLASSIC:
         from . import classic
         return classic.ACCENT
+    if CYBER:
+        from . import cyber
+        return cyber.ACCENT
     return ACCENTS.get(cfg_accent, ACCENTS[DEFAULT_ACCENT])
 
 
@@ -134,6 +155,14 @@ def build_qss(accent_key=DEFAULT_ACCENT):
     if CLASSIC:
         from . import classic
         return classic.qss()
+    css = _modern_qss(ac)
+    if CYBER:
+        from . import cyber
+        return cyber.qss(css)
+    return css
+
+
+def _modern_qss(ac):
     A, B = ac["a"], ac["b"]
     P = PAL
     arrow = _arrow_url()

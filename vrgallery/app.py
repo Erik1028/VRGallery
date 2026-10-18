@@ -90,6 +90,10 @@ def main(argv=None):
         from . import classic
         style.set_classic(True)
         classic.apply(app)
+    elif cfg.get("skin") == "cyber":
+        from . import cyber
+        style.set_cyber(True)
+        cyber.apply(app)
     style.apply_palette(cfg.get("palette"))
     app.setStyleSheet(style.build_qss(cfg.get("accent")))
     db = Database()
@@ -128,7 +132,7 @@ def main(argv=None):
     else:
         win.show()
         winutil.dark_titlebar(win.winId())
-        winutil.round_corners(win.winId(), not style.CLASSIC)
+        winutil.round_corners(win.winId(), not style.square())
 
     if args.shot:
         def snap():

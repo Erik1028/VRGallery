@@ -1652,11 +1652,16 @@ class TitleBar(QFrame):
 
 
 class FlowLayout(QLayout):
-    def __init__(self, parent=None, margin=0, hspace=8, vspace=8):
+    """Items left to right, wrapping. fill=True widens the items of each line
+    to share its whole width -- a row of stat cards that ends flush with the
+    page instead of stopping short with a gap at the right."""
+
+    def __init__(self, parent=None, margin=0, hspace=8, vspace=8, fill=False):
         super().__init__(parent)
         self.setContentsMargins(margin, margin, margin, margin)
         self._h = hspace
         self._v = vspace
+        self._fill = fill
         self._items = []
 
     def addItem(self, item):
@@ -1701,17 +1706,35 @@ class FlowLayout(QLayout):
         y = rect.y() + m.top()
         line_h = 0
         right = rect.right() - m.right()
+        line = []
+
+        def place(line, y):
+            if test_only or not line:
+                return
+            spare = 0
+            if self._fill:
+                used = sum(w for _it, w, _h in line) + self._h * (len(line) - 1)
+                spare = max(0, right - (rect.x() + m.left()) + 1 - used)
+            lx = rect.x() + m.left()
+            for i, (it, w, h) in enumerate(line):
+                # the spare pixels shared out, the remainder to the first ones
+                extra = spare // len(line) + (1 if i < spare % len(line) else 0)
+                it.setGeometry(QRect(lx, y, w + extra, h))
+                lx += w + extra + self._h
+
         for it in self._items:
             w = it.sizeHint().width()
             h = it.sizeHint().height()
             if x + w > right and line_h > 0:
+                place(line, y)
+                line = []
                 x = rect.x() + m.left()
                 y += line_h + self._v
                 line_h = 0
-            if not test_only:
-                it.setGeometry(QRect(QPoint(x, y), it.sizeHint()))
+            line.append((it, w, h))
             x += w + self._h
             line_h = max(line_h, h)
+        place(line, y)
         return y + line_h + m.bottom() - rect.y()
 
 

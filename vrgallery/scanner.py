@@ -283,9 +283,12 @@ class ThumbService(QObject):
         finally:
             with self._plock:
                 self._pending.discard(job.pid)
-            if job.want_image and not delivered:
+            if job.want_image and not delivered and not self._abort:
                 # the grid waits for an answer before it asks again: give it one
-                self.bridge.thumb_ready.emit(job.pid, QImage())
+                try:
+                    self.bridge.thumb_ready.emit(job.pid, QImage())
+                except RuntimeError:
+                    pass              # the window is gone (shutting down)
             if not job.want_image:
                 self._sweep_done += 1
                 self.bridge.deep_progress.emit(self._sweep_done, self._sweep_total)

@@ -90,7 +90,27 @@ class CardDelegate(QStyledItemDelegate):
         if card and card["kind"] == "spacer":
             return QSize(max(80, self.view.viewport().width() - 24),
                          max(1, card["height"]))
-        return QSize(self.W, self.H)
+        return self.card_size()
+
+    def card_size(self):
+        """As many columns of at least W as fit, widened to fill the row.
+
+        At a fixed 230 the grid stopped wherever the last whole card did and
+        left up to a card's width of empty page at the right. Measured off the
+        view less a scrollbar it may or may not have, so the scrollbar coming
+        and going cannot flip the column count back and forth."""
+        sp = self.view.spacing()
+        bar = self.view.verticalScrollBar()
+        avail = self.view.viewport().width()
+        if not bar.isVisible():
+            avail -= bar.sizeHint().width()
+        # QListView wraps once spacing + n * (w + spacing) passes the viewport
+        # less the style's scrollbar extent, which it keeps free either way
+        avail -= self.view.style().pixelMetric(QStyle.PM_ScrollBarExtent, None, self.view)
+        cols = max(1, (avail - sp) // (self.W + sp))
+        w = max(self.W, (avail - sp) // cols - sp - 1)
+        cover = round(w * self.COVER_H / self.W)
+        return QSize(w, cover + self.H - self.COVER_H)
 
     def paint(self, p, option, index):
         card = index.data(CardRole)
@@ -118,7 +138,7 @@ class CardDelegate(QStyledItemDelegate):
             return
         p.setClipPath(path)
         p.fillRect(r, QColor(style.PAL["hover"] if hovered else style.PAL["surface"]))
-        cover_r = QRectF(r.x(), r.y(), r.width(), self.COVER_H)
+        cover_r = QRectF(r.x(), r.y(), r.width(), r.height() - (self.H - self.COVER_H))
         pm = self.cache.get(card["cover"]) if card["cover"] else None
         if pm and not pm.isNull():
             pw, ph = pm.width(), pm.height()
@@ -1844,7 +1864,7 @@ class SettingsPage(QWidget):
         krow.setSpacing(6)
         krow.addWidget(QLabel("Look:"))
         self._skins = []
-        for key, label in (("modern", "Modern"), ("win95", "Windows 95")):
+        for key, label in (("modern", "Modern"), ("win95", "Windows 95"), ("cyber", "Cyber")):
             b = QPushButton(label)
             b.setObjectName("PillBtn")
             b.setCheckable(True)
@@ -1858,6 +1878,8 @@ class SettingsPage(QWidget):
         skin_note = QLabel(
             "Windows 95 dresses the whole window the way a program looked in 1995: grey "
             "panels with 3D edges, square corners, navy selection and the era's typeface. "
+            "Cyber is OrbitOverlay's sci-fi HUD: near-black panels with cut corners, yellow "
+            "caption tags and cyan highlights, in its own colours. "
             "Takes effect after a restart.")
         skin_note.setWordWrap(True)
         skin_note.setStyleSheet("color:%s; font-size:12px;" % style.PAL["faint"])
@@ -1891,12 +1913,13 @@ class SettingsPage(QWidget):
             trow.addWidget(dot)
         trow.addStretch(1)
         card_look.vbox.addLayout(trow)
-        if style.CLASSIC:
+        if style.CLASSIC or style.CYBER:
             # one palette of its own; the choices wait for the Modern look
             for _k, d in self._dots + self._themes:
                 d.setEnabled(False)
-            wait = QLabel("The Windows 95 look has one palette of its own. The accent "
-                          "colour and the theme are used by the Modern look.")
+            wait = QLabel("The %s look has its own colours. The accent colour and the "
+                          "theme are used by the Modern look."
+                          % ("Windows 95" if style.CLASSIC else "Cyber"))
             wait.setWordWrap(True)
             card_look.vbox.addWidget(wait)
         v.addWidget(card_look)
@@ -2247,7 +2270,7 @@ class SettingsPage(QWidget):
         # asked against the look that is RUNNING, not the saved choice: after a
         # "No" the same click is how to restart after all, and picking the look
         # already on screen needs no restart
-        if key == ("win95" if style.CLASSIC else "modern"):
+        if key == ("win95" if style.CLASSIC else "cyber" if style.CYBER else "modern"):
             return
         ans = QMessageBox.question(
             self, paths.APP_NAME,
