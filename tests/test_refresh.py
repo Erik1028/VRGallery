@@ -53,10 +53,13 @@ def page(app, tmp_path):
         "filesize": 1000 + d, "mtime": float(d),
     } for d in range(40)])
     win = MainWindow(app, cfg, db, auto_index=False)
-    win.resize(1300, 900)
+    win.resize(1300, 700)      # short enough that forty photos scroll
     win.show()
     app.processEvents()
     win.activate("all")
+    # by day: the All level runs the forty a minute apart together into a few
+    # bursts, and there is nothing left to scroll
+    win.page_grid.set_level("day")
     for _ in range(40):
         app.processEvents()
     yield win.page_grid

@@ -63,11 +63,15 @@ class ImageView(QWidget):
         # pointing at somebody would never reveal their name
         self.setMouseTracking(True)
 
-    def set_pixmap(self, pm):
+    def set_pixmap(self, pm, keep_view=False):
+        """keep_view: the same photo, sharper -- the full image replacing the
+        thumbnail that stood in for it. Zoom and pan are fractions of the
+        picture, so they carry over as they are."""
         self._pm = pm
         self._message = ""
-        self._zoom = 1.0
-        self._center = QPointF(0.5, 0.5)
+        if not keep_view:
+            self._zoom = 1.0
+            self._center = QPointF(0.5, 0.5)
         if self._want_tagging:       # T was pressed while the photo was decoding
             self.set_tagging(True)
         self.update()
@@ -499,6 +503,7 @@ class Lightbox(QWidget):
         self.pos = 0
         self._cache = OrderedDict()      # path -> QPixmap (few full-size)
         self._pending = set()
+        self._standin = None             # path whose grid thumbnail is up in its place
         self._retag_name = ""            # whose box is being redrawn, if any
         self._retag_for = None           # ...and on which photo it was started
         self._sig = _LoaderSignals()
@@ -745,8 +750,19 @@ class Lightbox(QWidget):
             pm = self._get_pixmap(it.path)
             if pm:
                 self.viewer.set_pixmap(pm)
+                self._standin = None
             else:
-                self.viewer.clear()
+                # A 4K PNG takes 120-150 ms to decode. The grid's thumbnail of it
+                # is already in memory, so that goes up at once and the full
+                # image replaces it in place -- opening a photo or flipping
+                # through them no longer flashes an empty frame first.
+                thumb = self.main.cache.peek(it.id) if hasattr(self.main, "cache") else None
+                if thumb is not None and not thumb.isNull():
+                    self.viewer.set_pixmap(thumb)
+                    self._standin = it.path
+                else:
+                    self.viewer.clear()
+                    self._standin = None
         self._refresh_fav_icon()
         self.refresh_rating()
         self._load_tags()
@@ -883,7 +899,8 @@ class Lightbox(QWidget):
             self._cache.popitem(last=False)
         it = self.current()
         if self.isVisible() and it and it.path == path:
-            self.viewer.set_pixmap(pm)
+            self.viewer.set_pixmap(pm, keep_view=self._standin == path)
+            self._standin = None
 
     # ---------- actions ----------
     def _fav(self):

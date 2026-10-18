@@ -75,6 +75,7 @@ class ThumbCache(QObject):
         self._mem = OrderedDict()
         self._cap = 320
         self._failed = set()
+        self._asked = set()      # requested, and the image not delivered yet
         self._born = {}          # pid -> monotonic time the pixmap arrived (for fade-in)
         self._watchers = {}      # pid -> [widgets], so one thumb wakes only its own
         bridge.thumb_ready.connect(self._on_ready)
@@ -113,16 +114,31 @@ class ThumbCache(QObject):
         if pm is not None:
             self._mem.move_to_end(item.id)
             return pm
-        if item.id in self._failed:
+        if item.id in self._failed or item.id in self._asked:
             return None
-        self.svc.request_thumb(item.id, item.path, item.mtime or 0,
-                               item.filesize or 0, scanned_hint)
+        # Remembered until the thumbnail lands HERE, not until the worker is
+        # done: the worker lets go of the photo the moment it posts the image,
+        # and a scrolling grid repaints the tile before that post is handled --
+        # so it asked again, and nearly every thumbnail of a fast scroll was
+        # read and converted twice (3745 deliveries for 2082 photos).
+        if self.svc.request_thumb(item.id, item.path, item.mtime or 0,
+                                  item.filesize or 0, scanned_hint):
+            self._asked.add(item.id)
         return None
 
     def peek(self, pid):
         return self._mem.get(pid)
 
+    def hit(self, pid):
+        """The pixmap if it is in memory (kept fresh in the LRU), else None.
+        Unlike get() it never queues a load: the caller falls back to get()."""
+        pm = self._mem.get(pid)
+        if pm is not None:
+            self._mem.move_to_end(pid)
+        return pm
+
     def _on_ready(self, pid, image):
+        self._asked.discard(pid)
         if image.isNull():
             self._failed.add(pid)
         else:
@@ -448,6 +464,7 @@ class GridModel(QAbstractListModel):
 # scrolling. Built once here; the state tests compare plain ints instead.
 ST_HOVER = QStyle.State_MouseOver.value
 ST_SELECTED = QStyle.State_Selected.value
+_ST_BUSY = ST_HOVER | ST_SELECTED
 AL_LEFT_BOTTOM = Qt.AlignLeft | Qt.AlignBottom
 AL_RIGHT_BOTTOM = Qt.AlignRight | Qt.AlignBottom
 AL_LEFT_VCENTER = Qt.AlignLeft | Qt.AlignVCenter
@@ -599,6 +616,8 @@ class PhotoDelegate(QStyledItemDelegate):
                          else (index.data(KindRole), index.data(ItemRole)))
         if kind == KIND_SPACER:
             return
+        if kind == KIND_PHOTO and self._blit_plain(painter, option, payload):
+            return
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
@@ -719,6 +738,29 @@ class PhotoDelegate(QStyledItemDelegate):
             p.setBrush(Qt.NoBrush)
             p.setPen(QPen(QColor(255, 255, 255, 120), 2))
             p.drawRoundedRect(r.adjusted(1, 1, -1, -1), 16, 16)
+
+    def _blit_plain(self, p, option, item):
+        """Most tiles of most frames: a settled thumbnail with nothing on it.
+
+        That is one blit of the cached rounded tile, and nothing else -- no
+        save and restore, no render hints, no rects or closures built only to
+        be thrown away. Profiled on the warm grid, that set-up was two thirds of
+        what a tile cost in Python, on all fifty tiles of every scrolled frame.
+        Anything with more to draw (hover, selection, a star, pips, a fade, a
+        video, no thumbnail yet) returns False and takes the full path.
+        """
+        if option.state.value & _ST_BUSY or item.is_video or item.favorite or item.rating:
+            return False
+        pm = self.cache.hit(item.id)
+        if pm is None or pm.isNull():
+            return False
+        age = self.cache.age_ms(item.id)
+        if age is not None and age < 220.0:
+            return False
+        r = option.rect
+        p.drawPixmap(r.topLeft(), self._tile(item, pm, r.width(), r.height()))
+        self.blits += 1
+        return True
 
     def _paint_photo(self, p, option, payload):
         item = payload

@@ -232,11 +232,15 @@ class ThumbService(QObject):
         self._abort = True
 
     def request_thumb(self, pid, path, mtime, size, scanned):
+        """-> True when a job was queued that will deliver thumb_ready for pid;
+        False when one is already running -- possibly a sweep job, which
+        delivers nothing, so the caller must ask again later."""
         with self._plock:
             if pid in self._pending:
-                return
+                return False
             self._pending.add(pid)
         self.pool.start(_Job(self, pid, path, mtime, size, scanned, True), 2)
+        return True
 
     def sweep(self, rows):
         """rows: db.unscanned() result."""
@@ -257,6 +261,7 @@ class ThumbService(QObject):
             with self._plock:
                 self._pending.discard(job.pid)
             return
+        delivered = False
         try:
             key = imaging.thumb_key(job.path, job.mtime or 0, job.size or 0)
             tp = imaging.thumb_path(key)
@@ -274,9 +279,13 @@ class ThumbService(QObject):
             if job.want_image:
                 img = QImage(tp) if os.path.exists(tp) else QImage()
                 self.bridge.thumb_ready.emit(job.pid, img)
+                delivered = True
         finally:
             with self._plock:
                 self._pending.discard(job.pid)
+            if job.want_image and not delivered:
+                # the grid waits for an answer before it asks again: give it one
+                self.bridge.thumb_ready.emit(job.pid, QImage())
             if not job.want_image:
                 self._sweep_done += 1
                 self.bridge.deep_progress.emit(self._sweep_done, self._sweep_total)
