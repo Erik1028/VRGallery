@@ -651,6 +651,13 @@ class PhotoDelegate(QStyledItemDelegate):
         q = QPainter(out)
         q.setRenderHint(QPainter.Antialiasing, True)
         base = max(1, h - 6)
+        if style.CYBER:
+            self._cyber_header(q, day, count, w, base)
+            q.end()
+            self._heads[key] = out
+            while len(self._heads) > 96:
+                self._heads.popitem(last=False)
+            return out
         q.setFont(self._f_head)
         fm = q.fontMetrics()
         label = fmt.day_label(day)
@@ -686,6 +693,27 @@ class PhotoDelegate(QStyledItemDelegate):
         while len(self._heads) > 96:
             self._heads.popitem(last=False)
         return out
+
+    def _cyber_header(self, q, day, count, w, base):
+        """The Cyber look's day: a yellow tag with the date, a dark-red rule,
+        and the count as a readout -- '// 04' -- at the right."""
+        from . import cyber
+        f = cyber.mono(11)
+        q.setFont(f)
+        fm = q.fontMetrics()
+        th = fm.height() + 4
+        tw = cyber.tag(q, 4, base - th, fmt.day_label(day).upper(), f, h=th)
+        readout = "// %02d" % count if count else ""
+        rw = fm.horizontalAdvance(readout) if readout else 0
+        x0, x1 = 4 + tw + 10, w - 8 - (rw + 12 if rw else 0)
+        if x1 > x0 + 8:
+            y = base - th / 2.0
+            q.setPen(QColor(cyber.LINE))
+            q.drawLine(QPointF(x0, y), QPointF(x1, y))
+            q.fillRect(QRectF(x1 - 2, y - 2, 3, 5), QColor(cyber.EDGE))
+        if readout:
+            q.setPen(QColor(cyber.GREY))
+            q.drawText(QRectF(w - 8 - rw, base - th, rw, th), Qt.AlignRight | Qt.AlignVCenter, readout)
 
     def _paint_header(self, p, option, payload):
         day, count = payload
@@ -869,6 +897,9 @@ class PhotoDelegate(QStyledItemDelegate):
                     dy = rf.y() + (rf.height() - dh) / 2
                     p.drawPixmap(QRectF(dx, dy, dw, dh), pm, QRectF(0, 0, pw, ph))
                     p.setOpacity(1.0)
+        if hovered and style.CYBER:
+            from . import cyber
+            cyber.brackets(p, rf, cyber.CYAN)
         if hovered or selected:
             # `cheap`, not `blit`: blit is a strict subset of it, and the clip is
             # missing for the whole of `cheap`. A selected tile still fading got

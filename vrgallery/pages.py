@@ -179,6 +179,9 @@ class CardDelegate(QStyledItemDelegate):
             p.setPen(QPen(QColor(style.PAL["border2"]), 1.4))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(r.adjusted(0.7, 0.7, -0.7, -0.7), 14, 14)
+            if style.CYBER:
+                from . import cyber
+                cyber.brackets(p, QRectF(r.x(), r.y(), r.width(), r.height() - (self.H - self.COVER_H)))
         p.restore()
 
 

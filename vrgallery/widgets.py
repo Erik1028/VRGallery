@@ -1086,9 +1086,21 @@ class PageHead(QWidget):
             # solid ground, one hairline under the row (and under the filter
             # row when it is open, since both are inside this widget)
             p = QPainter(self)
+            y = self.height() - 1
+            if style.CYBER:
+                from . import cyber
+                p.setPen(QPen(QColor(cyber.LINE), 1))
+                p.drawLine(0, y, self.width(), y)
+                p.fillRect(QRect(0, y - 1, 64, 2), QColor(cyber.YELLOW))
+                p.fillRect(QRect(70, y - 1, 6, 2), QColor(cyber.YELLOW))
+                tick = QColor(cyber.CYAN)
+                tick.setAlpha(150)
+                for i in range(4):
+                    p.fillRect(QRect(self.width() - 12 - i * 8, y - 3, 2, 3), tick)
+                p.end()
+                return
             p.fillRect(self.rect(), QColor(style.PAL["bg"]))
             p.setPen(QPen(QColor(style.PAL["border"]), 1))
-            y = self.height() - 1
             p.drawLine(0, y, self.width(), y)
             p.end()
             return
@@ -1909,6 +1921,11 @@ class StatCard(QFrame):
             # the 1995 picture at 32 px, on the face: no tile under it
             self._ic.setPixmap(_classic().icon(_classic().FEATHER[icon_name], 2,
                                                self.devicePixelRatioF()))
+        elif style.CYBER:
+            from . import cyber
+            self._ic.setStyleSheet("background:%s; border:1px solid %s;" % (cyber.CARD2, cyber.LINE))
+            self._ic.setPixmap(icons.pixmap(icon_name, cyber.CYAN, 20,
+                                            self.devicePixelRatioF(), width=1.8))
         else:
             self._ic.setStyleSheet(
                 "background:%s; border-radius:12px;" % style.mix(style.PAL["border2"], 0.5))
@@ -1917,7 +1934,12 @@ class StatCard(QFrame):
         col = QVBoxLayout()
         col.setSpacing(0)
         self._num = QLabel("–")
-        self._num.setStyleSheet("font-size:20px; font-weight:700;")
+        if style.CYBER:
+            from . import cyber
+            self._num.setStyleSheet("font-family:'%s'; font-size:25px; font-weight:700;"
+                                    % cyber.DISPLAY)
+        else:
+            self._num.setStyleSheet("font-size:20px; font-weight:700;")
         self._lab = QLabel("")
         self._lab.setStyleSheet("font-size:11px; color:%s;" % style.PAL["dim"])
         col.addWidget(self._num)

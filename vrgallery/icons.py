@@ -1,5 +1,6 @@
 """Feather-style stroke icons rendered from inline SVG (crisp at any DPR)."""
 import os
+import re
 
 from PySide6.QtCore import QByteArray, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPainterPath, QPixmap
@@ -112,6 +113,7 @@ _FEATHER = {
 }
 
 _cache = {}
+_RX = re.compile(r'\s(rx|ry)="[^"]*"')
 
 
 def _svg(name, color, width):
@@ -136,9 +138,15 @@ def pixmap(name, color, px, dpr=1.0, width=2.0, fill=None, pad=0):
     size = int(px * dpr)
     body = _FEATHER[name].replace("{c}", color)   # glyphs may need a solid accent part
     fill_attr = fill or "none"
+    cap, join = "round", "round"
+    from . import style
+    if style.CYBER:
+        # the HUD's line: square ends, mitred corners, frames without the round
+        cap, join = "square", "miter"
+        body = _RX.sub("", body)
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="{fill_attr}" '
-           f'stroke="{color}" stroke-width="{width}" stroke-linecap="round" '
-           f'stroke-linejoin="round">{body}</svg>')
+           f'stroke="{color}" stroke-width="{width}" stroke-linecap="{cap}" '
+           f'stroke-linejoin="{join}">{body}</svg>')
     r = QSvgRenderer(QByteArray(svg.encode("utf-8")))
     pm = QPixmap(size + int(pad * dpr), size)
     pm.fill(Qt.transparent)

@@ -22,10 +22,13 @@ and three shapes:
     named Card and Sidebar are painted here instead, cut.
   * a SectionLabel or a CardTitle is drawn as a yellow tag.
 """
+import random
 import re
+import time
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtGui import (QColor, QFont, QFontDatabase, QLinearGradient, QPainter, QPainterPath,
+                           QPen, QPixmap, QPolygonF, QRadialGradient)
 from PySide6.QtWidgets import QLabel, QWidget
 
 # ---- the palette (OrbitOverlay's CyberHud, sampled from Erik's concept) ----
@@ -110,7 +113,9 @@ def cut_polygon(r, tl, br, tr=0.0, bl=0.0):
 
 
 def _rect_and_radius(a):
-    """addRoundedRect / drawRoundedRect's two signatures -> (QRectF, radius, mode)."""
+    """addRoundedRect / drawRoundedRect's two signatures -> (QRectF, radius)."""
+    if len(a) == 3 and type(a[0]) is QRectF:        # nearly every call: be quick
+        return a[0], min(a[1], a[2])
     if isinstance(a[0], (QRect, QRectF)):
         rect, rx, ry = QRectF(a[0]), a[1], a[2]
         mode = a[3] if len(a) > 3 else Qt.AbsoluteSize
@@ -123,17 +128,37 @@ def _rect_and_radius(a):
     return rect, r
 
 
+_SHAPES = {}
+
+
+def _shape(w, h, radius):
+    """The cut outline of a w x h box at the origin, built once per size.
+
+    Every grid tile of every frame that clips or fades asks for one; building
+    the polygon in Python each time made a scrolled frame about 4 ms dearer
+    in this look than in Modern. A cached shape moved into place is one call."""
+    key = (w, h, radius)
+    shape = _SHAPES.get(key)
+    if shape is None:
+        shape = QPainterPath()
+        rect = QRectF(0, 0, w, h)
+        if radius * 2 >= min(w, h) - 1 and abs(w - h) < 1:
+            shape.addEllipse(rect)            # a dot stays a dot
+        else:
+            tl, br = cuts(w, h, radius)
+            if br:
+                shape.addPolygon(cut_polygon(rect, tl, br))
+                shape.closeSubpath()
+            else:
+                shape.addRect(rect)
+        if len(_SHAPES) > 512:
+            _SHAPES.clear()
+        _SHAPES[key] = shape
+    return shape
+
+
 def _cut_path(path, rect, radius):
-    w, h = rect.width(), rect.height()
-    if radius * 2 >= min(w, h) - 1 and abs(w - h) < 1:
-        path.addEllipse(rect)                 # a dot stays a dot
-        return
-    tl, br = cuts(w, h, radius)
-    if not br:
-        path.addRect(rect)
-        return
-    path.addPolygon(cut_polygon(rect, tl, br))
-    path.closeSubpath()
+    path.addPath(_shape(rect.width(), rect.height(), radius).translated(rect.x(), rect.y()))
 
 
 _PATCHED = False
@@ -230,31 +255,291 @@ def console(p, r, fill=PANEL, edge=LINE, cut=PANEL_CUT):
     p.restore()
 
 
+# ------------------------------------------------------------------ motion
+
+GLYPHS = "#$%&*+<>/=0123456789ABCDEFXZ"
+BUTTONS = ("PrimaryBtn", "GhostBtn", "PillBtn", "NavBtn", "DangerBtn", "Chip")
+
+
+def ease(t):
+    """Out-cubic: quick, then settling."""
+    t = max(0.0, min(1.0, t))
+    return 1 - (1 - t) ** 3
+
+
+class _Clock(QObject):
+    """The one timer every Cyber animation runs on, and only while one runs:
+    an idle window wakes nothing. A widget asks for a run of `ms`; its paint
+    reads progress() (0..1, None when it is not running) and the clock repaints
+    it each frame, and once more at the end so it settles in its resting look."""
+
+    def __init__(self):
+        super().__init__()
+        self._runs = {}
+        self._timer = QTimer(self)
+        self._timer.setInterval(16)
+        self._timer.timeout.connect(self._tick)
+
+    def start(self, w, ms):
+        self._runs[w] = (time.monotonic(), ms / 1000.0)
+        if not self._timer.isActive():
+            self._timer.start()
+        w.update()
+
+    def progress(self, w):
+        run = self._runs.get(w)
+        if run is None:
+            return None
+        return min(1.0, (time.monotonic() - run[0]) / run[1])
+
+    def running(self):
+        return len(self._runs)
+
+    def _tick(self):
+        now = time.monotonic()
+        for w, (t0, dur) in list(self._runs.items()):
+            if now - t0 >= dur:
+                del self._runs[w]
+            try:
+                w.update()
+            except RuntimeError:            # the widget went while it ran
+                self._runs.pop(w, None)
+        if not self._runs:
+            self._timer.stop()
+
+
+CLOCK = None
+
+
+def clock():
+    global CLOCK
+    if CLOCK is None:
+        CLOCK = _Clock()
+    return CLOCK
+
+
+class _Sweep(QWidget):
+    """A band of light across a button the pointer has just come onto --
+    Orbit's button light sweep. A child over the button, deaf to the mouse."""
+
+    def __init__(self, btn):
+        super().__init__(btn)
+        self.setObjectName("CyberSweep")
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+
+    def run(self):
+        self.setGeometry(self.parentWidget().rect())
+        self.show()
+        self.raise_()
+        clock().start(self, 420)
+
+    def paintEvent(self, _ev):
+        pr = clock().progress(self)
+        if pr is None:
+            self.hide()
+            return
+        btn = self.parentWidget()
+        # on a cyan face, white light; on a dark one, cyan
+        bright = btn.objectName() == "PrimaryBtn" or (btn.isCheckable() and btn.isChecked())
+        w, h = self.width(), self.height()
+        band = max(18.0, h * 0.9)
+        x = -band * 2 + (w + band * 3) * ease(pr)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing, True)
+        p.setPen(Qt.NoPen)
+        c = QColor(255, 255, 255, 90) if bright else QColor(CYAN)
+        if not bright:
+            c.setAlpha(46)
+        p.setBrush(c)
+        p.drawPolygon(QPolygonF([QPointF(x + band * 0.5, 0), QPointF(x + band * 1.2, 0),
+                                 QPointF(x + band * 0.7, h), QPointF(x, h)]))
+        edge = QColor(c)
+        edge.setAlpha(min(255, c.alpha() * 2))
+        p.setBrush(edge)
+        p.drawPolygon(QPolygonF([QPointF(x + band * 1.3, 0), QPointF(x + band * 1.42, 0),
+                                 QPointF(x + band * 0.92, h), QPointF(x + band * 0.8, h)]))
+        p.end()
+
+
+class _Boot(QWidget):
+    """The window coming up: a scan line runs down it, the page appearing
+    behind it, a few glitch bars riding on it, SYSTEM ONLINE typed in the middle.
+    Once, at start-up, about two thirds of a second; deaf to the mouse."""
+
+    MS = 680
+
+    def __init__(self, host):
+        super().__init__(host)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setGeometry(host.rect())
+        self._rng = random.Random(7)
+        self.show()
+        self.raise_()
+        clock().start(self, self.MS)
+
+    def paintEvent(self, _ev):
+        pr = clock().progress(self)
+        if pr is None:
+            self.hide()
+            self.deleteLater()
+            return
+        w, h = self.width(), self.height()
+        y = h * ease(min(1.0, pr * 1.08))
+        p = QPainter(self)
+        p.fillRect(QRectF(0, y, w, h - y), QColor(PAGE))
+        glow = QLinearGradient(0, y - 46, 0, y)
+        c0 = QColor(CYAN)
+        c0.setAlpha(0)
+        c1 = QColor(CYAN)
+        c1.setAlpha(60)
+        glow.setColorAt(0, c0)
+        glow.setColorAt(1, c1)
+        p.fillRect(QRectF(0, y - 46, w, 46), glow)
+        p.fillRect(QRectF(0, y - 1, w, 2), QColor(CYAN))
+        for _ in range(5):                   # glitch bars riding the line
+            bw = self._rng.uniform(30, 220)
+            bx = self._rng.uniform(0, max(1.0, w - bw))
+            by = y + self._rng.uniform(-30, 14)
+            col = QColor(YELLOW if self._rng.random() < 0.35 else CYAN)
+            col.setAlpha(self._rng.randint(60, 160))
+            p.fillRect(QRectF(bx, by, bw, self._rng.choice((1, 2, 3))), col)
+        text = "VR GALLERY // SYSTEM ONLINE"
+        f = mono(12)
+        p.setFont(f)
+        fm = p.fontMetrics()
+        ty = h / 2.0
+        if ty > y + 12:
+            n = int(len(text) * min(1.0, pr / 0.5))
+            tx = (w - fm.horizontalAdvance(text)) / 2.0
+            tag(p, tx - TAG_PAD_L, ty - fm.height() / 2 - 2,
+                text[:n] + ("_" if n < len(text) else ""), f)
+        p.end()
+
+
+def boot(host):
+    """Run the start-up scan over `host` (the window's central widget)."""
+    return _Boot(host)
+
+
+def brackets(p, r, color=CYAN, arm=12.0, inset=5.0, width=2.0):
+    """L-shaped brackets in two opposite corners of r -- top-right and
+    bottom-left -- the HUD's 'locked on'."""
+    r = QRectF(r)
+    p.save()
+    p.setRenderHint(QPainter.Antialiasing, False)
+    pen = QPen(QColor(color), width)
+    pen.setCapStyle(Qt.SquareCap)
+    pen.setJoinStyle(Qt.MiterJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.NoBrush)
+    x1, y0 = r.right() - inset, r.top() + inset
+    x0, y1 = r.left() + inset, r.bottom() - inset
+    p.drawPolyline(QPolygonF([QPointF(x1 - arm, y0), QPointF(x1, y0), QPointF(x1, y0 + arm)]))
+    p.drawPolyline(QPolygonF([QPointF(x0, y1 - arm), QPointF(x0, y1), QPointF(x0 + arm, y1)]))
+    p.restore()
+
+
+# ------------------------------------------------------------------ the backdrop
+
+_BACK = {}
+
+
+def backdrop(w, h, dpr=1.0):
+    """The ground behind every page: near black, a faint grid with crosses at
+    its major lines, a cold cyan haze at the top right and a red one low on the
+    left -- a city at night behind the glass. Drawn once per size."""
+    key = (w, h, round(dpr, 2))
+    pm = _BACK.get(key)
+    if pm is not None:
+        return pm
+    _BACK.clear()
+    pm = QPixmap(max(1, int(w * dpr)), max(1, int(h * dpr)))
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(QColor(PAGE))
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing, True)
+    for cx, cy, rad, col, a in ((w * 0.92, -h * 0.05, max(w, h) * 0.55, CYAN, 26),
+                                (-w * 0.05, h * 1.02, max(w, h) * 0.5, RED, 20)):
+        g = QRadialGradient(cx, cy, rad)
+        c = QColor(col)
+        c.setAlpha(a)
+        g.setColorAt(0, c)
+        c2 = QColor(col)
+        c2.setAlpha(0)
+        g.setColorAt(1, c2)
+        p.fillRect(QRectF(0, 0, w, h), g)
+    p.setRenderHint(QPainter.Antialiasing, False)
+    step = 32
+    p.setPen(QPen(QColor(255, 255, 255, 7), 1))
+    for x in range(0, w, step):
+        p.drawLine(x, 0, x, h)
+    for y in range(0, h, step):
+        p.drawLine(0, y, w, y)
+    cross = QColor(CYAN)
+    cross.setAlpha(34)
+    p.setPen(QPen(cross, 1))
+    for x in range(0, w, step * 4):
+        for y in range(0, h, step * 4):
+            p.drawLine(x - 3, y, x + 3, y)
+            p.drawLine(x, y - 3, x, y + 3)
+    p.end()
+    _BACK[key] = pm
+    return pm
+
+
 class _Hud(QObject):
-    """Paints what the stylesheet cannot: the cut Card and Sidebar frames and
-    the caption tags. Their own stylesheet paints nothing there (qss below)."""
+    """Paints what the stylesheet cannot -- the cut Card and Sidebar frames, the
+    caption tags, the backdrop -- and starts the motion: tags type themselves
+    in and page titles decode as a page comes up, buttons catch a sweep of
+    light under the pointer. Their own stylesheet paints nothing there."""
 
     def eventFilter(self, obj, ev):
-        if ev.type() != QEvent.Paint:
+        t = ev.type()
+        if t == QEvent.Paint:
+            name = obj.objectName()
+            if name in ("SectionLabel", "CardTitle") and isinstance(obj, QLabel):
+                return self._paint_tag(obj)
+            if name == "PageHeaderTitle" and isinstance(obj, QLabel):
+                return self._paint_decode(obj)
+            if name == "Card":
+                p = QPainter(obj)
+                card(p, obj.rect())
+                p.end()
+            elif name == "Sidebar":
+                p = QPainter(obj)
+                console(p, obj.rect())
+                p.end()
+            elif name == "Root":
+                p = QPainter(obj)
+                r = QRectF(ev.rect())
+                d = obj.devicePixelRatioF()
+                p.drawPixmap(r, backdrop(obj.width(), obj.height(), d),
+                             QRectF(r.x() * d, r.y() * d, r.width() * d, r.height() * d))
+                p.end()
             return False
-        name = obj.objectName()
-        if name in ("SectionLabel", "CardTitle") and isinstance(obj, QLabel):
-            self._paint_tag(obj)
-        elif name == "Card":
-            p = QPainter(obj)
-            card(p, obj.rect())
-            p.end()
-        elif name == "Sidebar":
-            p = QPainter(obj)
-            console(p, obj.rect())
-            p.end()
-        return False                        # the widget paints its own text on top
+        if t == QEvent.Show and isinstance(obj, QLabel):
+            name = obj.objectName()
+            if name in ("SectionLabel", "CardTitle"):
+                clock().start(obj, 460)
+            elif name == "PageHeaderTitle":
+                clock().start(obj, 380)
+        elif t == QEvent.Enter and obj.objectName() in BUTTONS and obj.isEnabled():
+            sweep = obj.findChild(QWidget, "CyberSweep", Qt.FindDirectChildrenOnly)
+            if sweep is None:
+                sweep = _Sweep(obj)
+            sweep.run()
+        return False
 
     @staticmethod
     def _paint_tag(lab):
+        """The whole tag, letters included. Coming up, its body wipes in from
+        the left and then the letters type in behind a block cursor."""
         text = lab.text()
         if not text:
-            return
+            return True
+        pr = clock().progress(lab)
+        wipe = 1.0 if pr is None else ease(pr / 0.45)
+        typed = 1.0 if pr is None else max(0.0, min(1.0, (pr - 0.3) / 0.7))
         fm = lab.fontMetrics()
         cr = lab.contentsRect()
         h = fm.height() + 4
@@ -269,22 +554,53 @@ class _Hud(QObject):
         p.setRenderHint(QPainter.Antialiasing, True)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(fill))
-        p.drawPolygon(QPolygonF([QPointF(x, y), QPointF(x + w, y),
-                                 QPointF(x + w - TAG_SLANT, y + h), QPointF(x, y + h)]))
+        ww = max(TAG_SLANT + 1.0, w * wipe)
+        p.drawPolygon(QPolygonF([QPointF(x, y), QPointF(x + ww, y),
+                                 QPointF(x + ww - TAG_SLANT, y + h), QPointF(x, y + h)]))
+        n = int(round(len(text) * typed))
+        if n:
+            p.setFont(lab.font())
+            p.setPen(QColor(INK))
+            p.drawText(QRectF(x + TAG_PAD_L, y, w, h), Qt.AlignLeft | Qt.AlignVCenter, text[:n])
+        if pr is not None and typed < 1.0 and wipe >= 1.0:
+            cx = x + TAG_PAD_L + fm.horizontalAdvance(text[:n]) + 1
+            p.fillRect(QRectF(cx, y + 3, max(4.0, fm.averageCharWidth() * 0.8), h - 6), QColor(INK))
         p.end()
+        return True
+
+    @staticmethod
+    def _paint_decode(lab):
+        """A title coming up: each letter flickers through glyphs and settles,
+        left to right -- Orbit's tab decode. At rest the label paints itself."""
+        pr = clock().progress(lab)
+        if pr is None:
+            return False
+        text = lab.text()
+        rng = random.Random(int(pr * 40))   # a new scramble each frame or two
+        out = []
+        for i, ch in enumerate(text):
+            settle = 0.2 + 0.8 * (i + 1) / max(1, len(text))
+            out.append(ch if ch == " " or pr >= settle else rng.choice(GLYPHS))
+        p = QPainter(lab)
+        p.setFont(lab.font())
+        p.setPen(QColor(WHITE))
+        p.drawText(QRectF(lab.contentsRect()), int(lab.alignment().value), "".join(out))
+        p.end()
+        return True
 
 
 _HUD = None
 
 
 def apply(app):
-    """Fonts and the cut corners, before anything is built."""
+    """Fonts, the cut corners and the HUD painter, before anything is built."""
     global _HUD
     resolve_fonts()
     f = QFont(TEXT)
     f.setPixelSize(14)
     app.setFont(f)
     _cut_everything()
+    clock()
     _HUD = _Hud(app)
     app.installEventFilter(_HUD)
 
@@ -329,6 +645,8 @@ def qss(modern):
 }}
 #GridStatus, #SidebarStatus {{ font-family: '{MONO}'; font-size: 10px; }}
 #Sidebar {{ background: transparent; border: none; }}
+#Root {{ background: transparent; }}
+QMainWindow {{ background: {PAGE}; }}
 #Card {{ background: transparent; border: none; }}
 QPushButton#NavBtn {{
     padding: 9px 12px 9px 9px; border-left: 3px solid transparent;

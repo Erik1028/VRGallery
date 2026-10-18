@@ -101,6 +101,23 @@ CHILD = textwrap.dedent(r'''
     app.processEvents()
     img = cap.grab().toImage()
     out["tag_pixel"] = img.pixelColor(3, img.height() // 2).name()
+    from PySide6.QtCore import QEventLoop, QTimer
+    def settle(ms):
+        loop = QEventLoop()
+        QTimer.singleShot(ms, loop.quit)
+        loop.exec()
+    def yellow(img):
+        return sum(1 for x in range(0, img.width(), 2) for y in range(0, img.height(), 2)
+                   if img.pixelColor(x, y).name() == cyber.YELLOW)
+    anim = QLabel("A CAPTION COMING UP")
+    anim.setObjectName("SectionLabel")
+    anim.resize(320, 30)
+    anim.show()
+    app.processEvents()
+    early = yellow(anim.grab().toImage())
+    settle(900)
+    out["tag_wipes_in"] = early < yellow(anim.grab().toImage())
+    out["clock_idle"] = cyber.clock().running() == 0
     win.activate("settings")
     app.processEvents()
     out["looks"] = [b.text() for _k, b in win.page_settings._skins]
@@ -152,3 +169,10 @@ def test_a_caption_is_a_yellow_tag_and_a_coloured_one_wears_its_colour(cyber_win
 def test_settings_offers_three_looks_and_parks_the_colour_pickers(cyber_window):
     assert cyber_window["looks"] == ["Modern", "Windows 95", "Cyber"]
     assert cyber_window["pickers_off"]
+
+
+def test_a_caption_wipes_in_and_the_clock_then_sleeps(cyber_window):
+    """The motion runs on one timer, and only while something moves: an idle
+    window must not wake sixty times a second."""
+    assert cyber_window["tag_wipes_in"]
+    assert cyber_window["clock_idle"]

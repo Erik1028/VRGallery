@@ -97,7 +97,8 @@ RE_WORLD_ID = re.compile(r"^wrld_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}"
 def _nav_icon(name):
     ic = QIcon()
     ic.addPixmap(icons.pixmap(name, style.PAL["dim"], 18, 2.0), QIcon.Normal, QIcon.Off)
-    ic.addPixmap(icons.pixmap(name, style.PAL["text"], 18, 2.0), QIcon.Normal, QIcon.On)
+    on = style.ACTIVE["a"] if style.CYBER else style.PAL["text"]
+    ic.addPixmap(icons.pixmap(name, on, 18, 2.0), QIcon.Normal, QIcon.On)
     return ic
 
 
@@ -173,6 +174,7 @@ class MainWindow(QMainWindow):
         self._current_key = "all"
         self._drill_from = None
         self._snap_ready = False
+        self._booted = False                 # the Cyber look's start-up scan, once
 
         # Frameless, with the app's own title bar -- and snappable, which it was
         # not: FramelessWindowHint makes a WS_POPUP window and Windows will not
@@ -1605,6 +1607,10 @@ class MainWindow(QMainWindow):
         # Not in __init__: there is no native window until the widget is shown,
         # and GetWindowLong on a null handle silently does nothing.
         global _SNAP_INSTALLED
+        if style.CYBER and not self._booted:
+            self._booted = True
+            from . import cyber
+            cyber.boot(self.centralWidget())
         if not self._snap_ready:
             if style.square():
                 winutil.round_corners(int(self.winId()), False)   # 1995 was square, the HUD cuts
