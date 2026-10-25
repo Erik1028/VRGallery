@@ -216,7 +216,7 @@ def main():
             from vrgallery.config import Config
             cfg = Config()
             token = cfg.get("api_token") or ""
-            port = cfg.get("api_port") or 8770
+            port = cfg.get("api_port") or 8771
             if not token:
                 print("Hexpad: no API token yet — start VR Gallery once, then re-run")
                 return

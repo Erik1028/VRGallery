@@ -12,7 +12,8 @@ from urllib.parse import parse_qs, urlparse
 
 from PySide6.QtCore import QObject, Signal
 
-DEFAULT_PORT = 8770
+# 8771, not 8770: Lumos (the Tapo bulb's tray app) serves on 8770, and OrbitOverlay's light widget asks there
+DEFAULT_PORT = 8771
 COMMANDS = ("discord", "index", "open", "copy")
 
 

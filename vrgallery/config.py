@@ -28,7 +28,7 @@ DEFAULTS = {
     "share_captioned": False,
     # local HTTP API (Hexpad keys, scripts)
     "api_enabled": True,
-    "api_port": 8770,
+    "api_port": 8771,         # (not 8770: that is Lumos's)
     "api_token": "",
     # in-world picture frame
     "frame_dir": "",

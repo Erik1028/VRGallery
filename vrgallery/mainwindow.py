@@ -807,7 +807,7 @@ class MainWindow(QMainWindow):
         if not token:
             token = new_token()
             self.cfg.set("api_token", token)
-        self.api.start(int(self.cfg.get("api_port") or 8770), token)
+        self.api.start(int(self.cfg.get("api_port") or 8771), token)
 
     def _api_status(self):
         """Runs on an API worker thread — DB access only, no widgets."""

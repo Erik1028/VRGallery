@@ -1964,7 +1964,7 @@ class SettingsPage(QWidget):
         arow.addWidget(QLabel("Port:"))
         self.sp_port = widgets.SpinBox()
         self.sp_port.setRange(1024, 65535)
-        self.sp_port.setValue(int(self.main.cfg.get("api_port") or 8770))
+        self.sp_port.setValue(int(self.main.cfg.get("api_port") or 8771))
         self.sp_port.editingFinished.connect(self._change_port)
         arow.addWidget(self.sp_port)
         arow.addStretch(1)
@@ -2301,7 +2301,7 @@ class SettingsPage(QWidget):
 
     def _change_port(self):
         port = int(self.sp_port.value())
-        if port != int(self.main.cfg.get("api_port") or 8770):
+        if port != int(self.main.cfg.get("api_port") or 8771):
             self.main.cfg.set("api_port", port)
             self.main.apply_api_settings()
             self._refresh_api_url()
