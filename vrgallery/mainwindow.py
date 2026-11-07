@@ -95,6 +95,18 @@ RE_WORLD_ID = re.compile(r"^wrld_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}"
                          r"-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 
+def _png(pm):
+    """A pixmap as PNG bytes -- made here, on the GUI thread, for a server
+    thread to hand out."""
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    data = QByteArray()
+    buf = QBuffer(data)
+    buf.open(QIODevice.WriteOnly)
+    pm.save(buf, "PNG")
+    buf.close()
+    return bytes(data)
+
+
 def _nav_icon(name):
     ic = QIcon()
     ic.addPixmap(icons.pixmap(name, style.PAL["dim"], 18, 2.0), QIcon.Normal, QIcon.Off)
@@ -264,7 +276,10 @@ class MainWindow(QMainWindow):
         self.api.signals.command.connect(self._on_api_command)
         self.api.signals.log.connect(self.toast)
         self.apply_api_settings()
-        self.phone = phoneweb.PhoneServer(self.db, self._phone_theme, paths.APP_NAME)
+        self.phone = phoneweb.PhoneServer(
+            self.db, self._phone_theme, paths.APP_NAME,
+            self_names=lambda: sorted(self.cfg.self_names),
+            icon_png=_png(icons.logo_pixmap(192, 1.0)))
         self.apply_phone_settings()
 
         QShortcut(QKeySequence("F5"), self, self.start_index)

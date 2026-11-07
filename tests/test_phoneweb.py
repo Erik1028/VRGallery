@@ -155,3 +155,69 @@ def test_guessing_gets_an_address_refused(lib):
         _get(srv, f"/?k=guess{i}")
     r, _ = _get(srv, "/api/info", cookie="s3cret-key")
     assert r.status == 429, "even the right key waits once an address has guessed this much"
+
+
+def test_the_front_page_and_the_lists_behind_the_tabs(lib):
+    srv, db, ids = lib
+    _r, body = _get(srv, "/api/home", cookie="s3cret-key")
+    home = json.loads(body)
+    assert home["photos"] == 3 and home["favorites"] == 1 and home["worlds"] == 1
+    assert home["latest"]["id"] == ids[2]
+    assert home["recent"][0]["id"] == "wrld_a"
+    for path in ("/api/people", "/api/albums", "/api/months"):
+        r, body = _get(srv, path, cookie="s3cret-key")
+        assert r.status == 200 and isinstance(json.loads(body), list), path
+    _r, body = _get(srv, "/api/months", cookie="s3cret-key")
+    assert [m["k"] for m in json.loads(body)] == ["2026-11"]
+
+
+def test_search_and_month_and_day_filters(lib):
+    srv, _db, ids = lib
+    def ids_for(q):
+        return [it["id"] for it in json.loads(_get(srv, "/api/photos?" + q, cookie="s3cret-key")[1])["items"]]
+    assert ids_for("q=onerror") == [ids[0]], "search finds the world name"
+    assert ids_for("month=2026-11") == ids[::-1]
+    assert ids_for("month=2026-10") == []
+    assert ids_for("day=2026-11-02") == [ids[1]]
+
+
+def test_several_photos_download_as_one_zip(lib):
+    srv, db, ids = lib
+    import io
+    import zipfile
+    r, body = _get(srv, f"/z?size=phone&ids={ids[0]},{ids[2]}", cookie="s3cret-key")
+    assert r.status == 200 and r.getheader("Content-Type") == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(body)) as zf:
+        names = sorted(zf.namelist())
+        assert len(names) == 2 and all(n.endswith(".jpg") for n in names)
+    r, body = _get(srv, f"/z?size=orig&ids={ids[2]}", cookie="s3cret-key")
+    with zipfile.ZipFile(io.BytesIO(body)) as zf:
+        with open(db.photo(ids[2])[0]["path"], "rb") as fh:
+            assert zf.read(zf.namelist()[0]) == fh.read(), "the original is sent as it is"
+    r, _ = _get(srv, f"/z?ids={ids[0]}")
+    assert r.status == 403, "no ZIP without the key"
+
+
+def test_the_phone_size_copy_downloads_as_a_jpeg(lib):
+    srv, _db, ids = lib
+    r, _ = _get(srv, f"/v/{ids[0]}?dl=1", cookie="s3cret-key")
+    assert r.getheader("Content-Disposition").startswith("attachment") and ".jpg" in r.getheader("Content-Disposition")
+
+
+def test_only_the_icon_and_manifest_are_open_and_they_hold_no_key(lib):
+    srv, _db, _ids = lib
+    r, body = _get(srv, "/manifest.webmanifest")
+    assert r.status == 200 and json.loads(body)["start_url"] == "/" and b"s3cret" not in body
+    r, _ = _get(srv, "/icon.png")
+    assert r.status in (200, 204)
+    for _ in range(phoneweb.FAIL_LIMIT + 2):     # a home-screen shortcut asking: no strikes
+        _get(srv, "/manifest.webmanifest")
+    r, _ = _get(srv, "/api/info", cookie="s3cret-key")
+    assert r.status == 200
+
+
+def test_the_page_offers_liquid_glass_and_builds_no_html_from_data():
+    from vrgallery import phonepage
+    assert "glass" in phonepage.PAGE and "backdrop-filter" in phonepage.PAGE
+    assert "innerHTML" not in phonepage.PAGE and "insertAdjacentHTML" not in phonepage.PAGE
+    assert "outerHTML" not in phonepage.PAGE and "document.write" not in phonepage.PAGE
