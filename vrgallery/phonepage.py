@@ -32,14 +32,17 @@ PAGE = r"""<!doctype html>
   --ui:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,"Cascadia Mono",Consolas,monospace}
 .cyber{--r:0px;--rt:0px;--ui:"Bahnschrift","Roboto Condensed","Arial Narrow",system-ui,sans-serif}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html{background:var(--c_bg)}
+html{background:var(--c_bg);touch-action:manipulation}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;will-change:transform}
+img{-webkit-touch-callout:none;-webkit-user-drag:none}
 body{margin:0;min-height:100vh;color:var(--c_text);font:15px/1.35 var(--ui);background:var(--c_bg);
   padding:calc(var(--bar) + var(--top)) 0 calc(var(--tabs) + var(--bot));overscroll-behavior-y:contain}
-body.cyber{font-stretch:condensed;background:
+body.cyber{font-stretch:condensed}
+body.cyber::before{background:
   linear-gradient(rgba(255,255,255,.028) 1px,transparent 1px) 0 0/32px 32px,
   linear-gradient(90deg,rgba(255,255,255,.028) 1px,transparent 1px) 0 0/32px 32px,
   radial-gradient(120% 60% at 100% 0,rgba(125,232,238,.12),transparent 60%),
-  radial-gradient(90% 50% at 0 100%,rgba(236,94,82,.09),transparent 60%),var(--c_bg);background-attachment:fixed}
+  radial-gradient(90% 50% at 0 100%,rgba(236,94,82,.09),transparent 60%)}
 button{font:inherit;color:inherit}
 .ic{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .cyber .ic{stroke-linecap:square;stroke-linejoin:miter}
@@ -133,6 +136,7 @@ button{font:inherit;color:inherit}
 .cyber .day b{background:var(--c_tag);color:var(--c_ink);font:700 11px var(--mono);text-transform:uppercase;padding:3px 16px 3px 7px;
   clip-path:polygon(0 0,100% 0,calc(100% - 8px) 100%,0 100%);animation:tagin .45s steps(16) both}
 .cyber .day span{font:11px var(--mono)}
+.dg{content-visibility:auto;contain-intrinsic-size:auto 420px}
 .grid{display:grid;grid-template-columns:repeat(var(--cols,3),1fr);gap:3px;margin-bottom:6px}
 .tile{position:relative;aspect-ratio:1;border:0;padding:0;background:var(--c_surface2);overflow:hidden;border-radius:var(--rt);
   -webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
@@ -181,7 +185,22 @@ button{font:inherit;color:inherit}
 #selbar{position:fixed;inset:auto 0 0;z-index:35;padding:10px 12px calc(10px + var(--bot));display:flex;gap:8px;align-items:center;
   background:var(--c_surface);border-top:1px solid var(--line);transform:translateY(110%);transition:transform .2s}
 .selecting #selbar{transform:none}
-#selbar b{flex:1}
+#selbar b{flex:1;white-space:nowrap}
+#selbar .ib{flex:none}
+.tile.gone{display:none}
+#vFav.on{color:var(--c_star)}
+.rate{display:flex;gap:4px}
+.rate button{border:0;background:none;color:var(--c_dim);padding:4px 2px}
+.rate button.on{color:var(--c_star)}
+.btn.danger{background:color-mix(in srgb,#ff5a5a 18%,transparent);color:#ff7a7a;outline:1px solid color-mix(in srgb,#ff5a5a 45%,transparent)}
+.acts.three{grid-template-columns:1fr 1fr}
+.acts .btn.wide2{grid-column:1/-1}
+.alist{display:flex;flex-direction:column;gap:6px;margin:12px 0}
+.alist button{display:flex;align-items:center;gap:10px;border:1px solid var(--line);background:var(--c_surface2);color:var(--c_text);
+  border-radius:12px;padding:10px 12px;text-align:left;font-weight:600}
+.alist button span{margin-left:auto;color:var(--c_dim);font-weight:500;font-size:12px}
+.alist button.in{border-color:var(--c_accent)}
+.cyber .alist button{border-radius:0}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:11px;padding:11px 14px;font-weight:700;
   background:var(--c_accent);color:var(--c_ink);text-decoration:none;white-space:nowrap}
 .btn.ghost{background:var(--c_surface2);color:var(--c_text)}
@@ -267,10 +286,11 @@ button{font:inherit;color:inherit}
    float -- bars, buttons, sheets -- so scrolling a wall of photos stays smooth. */
 .glass{--r:22px;--rt:12px;--line:rgba(255,255,255,.12);--c_surface:rgba(255,255,255,.065);--c_surface2:rgba(255,255,255,.09);
   --ui:-apple-system,"SF Pro Text","SF Pro Display",system-ui,sans-serif;--tabs:84px;--soft:rgba(255,255,255,.17)}
-body.glass{background:radial-gradient(75% 45% at 8% -5%,rgba(86,128,255,.30),transparent 70%),
+body.glass{background:#06070c}
+body.glass::before{background:radial-gradient(75% 45% at 8% -5%,rgba(86,128,255,.30),transparent 70%),
   radial-gradient(60% 40% at 105% 32%,rgba(178,92,255,.22),transparent 70%),
-  radial-gradient(80% 50% at 35% 108%,rgba(38,196,214,.20),transparent 70%),#06070c;background-attachment:fixed}
-.glass #tabs,.glass #selbar,.glass #toast,.glass #bar .ib,.glass #viewer .ib,.glass .seg,.glass .day b,.glass .wide,.glass #sheet,.glass .btn.ghost{
+  radial-gradient(80% 50% at 35% 108%,rgba(38,196,214,.20),transparent 70%)}
+.glass #tabs,.glass #selbar,.glass #toast,.glass #bar .ib,.glass #viewer .ib,.glass .seg,.glass .wide,.glass #sheet,.glass .btn.ghost{
   background:linear-gradient(135deg,rgba(255,255,255,.17),rgba(255,255,255,.045) 42%,rgba(255,255,255,.09));
   -webkit-backdrop-filter:blur(22px) saturate(185%);backdrop-filter:blur(22px) saturate(185%);
   border:1px solid rgba(255,255,255,.17);
@@ -290,7 +310,9 @@ body.glass{background:radial-gradient(75% 45% at 8% -5%,rgba(86,128,255,.30),tra
 .glass .view{padding-top:6px}
 .glass .day{background:none;padding:8px 0 6px}
 .glass .day i,.glass .day span{display:none}
-.glass .day b{font-size:13px;font-weight:600;padding:5px 13px;border-radius:16px;color:#fff}
+.glass .day b{font-size:13px;font-weight:600;padding:5px 13px;border-radius:16px;color:#fff;
+  background:linear-gradient(135deg,rgba(64,68,86,.92),rgba(30,32,44,.9));border:1px solid rgba(255,255,255,.16);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 6px 18px rgba(0,0,0,.35)}
 .glass .seg{border-radius:20px;padding:4px}
 .glass .seg button{border-radius:16px;color:rgba(255,255,255,.7)}
 .glass .seg button.on{background:rgba(255,255,255,.2);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
@@ -327,8 +349,8 @@ body.glass{background:radial-gradient(75% 45% at 8% -5%,rgba(86,128,255,.30),tra
 @supports (transition-timing-function:linear(0,1)){:root{--spring:linear(0,.006,.025 2.8%,.101 6.1%,.539 18.9%,.721 25.3%,.849 31.5%,
   .937 38.1%,.968 41.8%,.991 45.7%,1.006 50.1%,1.015 55%,1.017 63.9%,1.001 85.9%,1)}}
 .glass .view{animation:fadein .2s ease-out}
-.glass .view.in-push{animation:pushin .55s var(--spring) both}
-.glass .view.in-pop{animation:popin .5s var(--spring) both}
+.glass .view.in-push{animation:pushin .42s var(--spring) both}
+.glass .view.in-pop{animation:popin .38s var(--spring) both}
 @keyframes fadein{from{opacity:0}to{opacity:1}}
 @keyframes pushin{from{transform:translateX(38%);opacity:.35}to{transform:none;opacity:1}}
 @keyframes popin{from{transform:translateX(-24%);opacity:.55}to{transform:none;opacity:1}}
@@ -362,13 +384,14 @@ body.glass{background:radial-gradient(75% 45% at 8% -5%,rgba(86,128,255,.30),tra
 <main id="views"></main>
 <nav id="tabs"></nav>
 <div id="selbar"><button class="ib" id="selX" aria-label="Cancel"></button><b id="selN">0 selected</b>
-  <button class="btn ghost" id="selOrig">Originals</button><button class="btn" id="selPhone">Download</button></div>
+  <button class="ib edit" id="selFav" aria-label="Favorite"></button><button class="ib edit" id="selAlb" aria-label="Add to album"></button>
+  <button class="ib edit" id="selDel" aria-label="Move to Recycle Bin"></button><button class="ib" id="selDl" aria-label="Download"></button></div>
 <div id="viewer">
   <div id="vbg"></div>
   <div id="vstage"><img id="vimg" alt=""><video id="vvid" controls playsinline preload="metadata" hidden></video></div>
   <div class="hud"><i></i><i></i></div>
   <div class="vbar top"><button class="ib" id="vClose" aria-label="Close"></button><span id="vcount"></span>
-    <button class="ib" id="vPlay" aria-label="Slideshow"></button><button class="ib" id="vInfo" aria-label="Details"></button></div>
+    <button class="ib edit" id="vFav" aria-label="Favorite"></button><button class="ib" id="vPlay" aria-label="Slideshow"></button><button class="ib" id="vInfo" aria-label="Details"></button></div>
   <div class="vbar bottom"><button class="ib vnav" id="vPrev"></button><div class="vmeta"><b id="vw"></b><span id="vt"></span></div>
     <button class="ib vnav" id="vNext"></button><button class="ib" id="vDl" aria-label="Download"></button></div>
 </div>
@@ -416,6 +439,8 @@ const ICONS = {
   shuffle: ["M16 3h5v5", "M4 20 21 3", "M21 16v5h-5", "M15 15l6 6", "M4 4l5 5"],
   film: ["M3 3h18v18H3z", "M7 3v18", "M17 3v18", "M3 12h18", "M3 7.5h4", "M3 16.5h4", "M17 16.5h4", "M17 7.5h4"],
   clock: ["M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0z", "M12 6v6l4 2"],
+  trash: ["M3 6h18", "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6", "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2", "M10 11v6", "M14 11v6"],
+  plus: ["M12 5v14", "M5 12h14"],
   sliders: ["M4 21v-7", "M4 10V3", "M12 21v-9", "M12 8V3", "M20 21v-5", "M20 12V3", "M1 14h6", "M9 8h6", "M17 16h6"],
 };
 function icon(name, size, fill) {
@@ -452,6 +477,22 @@ function ago(d) {
 function n(x, word) { return x.toLocaleString() + " " + word + (x === 1 ? "" : "s"); }
 function bytes(b) { return b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.round(b / 1e3) + " KB"; }
 
+// Whether the PC lets this phone change things (Settings > Phone access);
+// every control for it is hidden until the answer says yes.
+let EDIT = false;
+function syncEdit() { document.querySelectorAll(".edit").forEach(e => e.hidden = !EDIT); }
+async function post(what, data) {
+  let r;
+  try {
+    r = await fetch("/api/act", {method: "POST", credentials: "same-origin",
+      headers: {"Content-Type": "application/json", "X-VRG": "1"}, body: JSON.stringify(Object.assign({do: what}, data))});
+  } catch (e) { toast("Can't reach VR Gallery. Is it running on your PC?"); throw e; }
+  let out = {};
+  try { out = await r.json(); } catch (e) {}
+  if (!r.ok || !out.ok) { toast(out.error || "That did not work."); if (r.status === 403 && /off/.test(out.error || "")) { EDIT = false; syncEdit(); } throw new Error("refused"); }
+  for (const v of Object.values(tabViews)) v.born = 0;     // the tabs are stale now: rebuilt when next opened at the top
+  return out;
+}
 let toastT = 0;
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 2600); }
 async function api(path) {
@@ -501,14 +542,23 @@ function syncBar() {
 }
 const TABS = [["home", "Home", "home"], ["photos", "Photos", "photos"], ["worlds", "Worlds", "globe"], ["people", "People", "users"], ["albums", "Albums", "layers"]];
 let tab = "";
+const tabViews = {};
 function setTab(name) {
   endSelect();
   if (pushed) { backThen(pushed); pushed = 0; }
-  while (stack.length) stack.pop().el.remove();
+  while (stack.length > 1) stack.pop().el.remove();
+  const was = stack.pop();
+  if (was) { was.scroll = window.scrollY; was.el.hidden = true; }
   tab = name;
   for (const b of $("#tabs").querySelectorAll("button")) b.classList.toggle("on", b.dataset.tab === name);
   placePill();
-  mount(VIEWS[name]());
+  // A tab keeps its page -- and where you had scrolled to -- for when you come
+  // back; it is built again only when it has gone stale at the top of itself.
+  let v = tabViews[name];
+  if (v && Date.now() - v.born > 300000 && (v.scroll || 0) < 80) { v.el.remove(); v = null; }
+  if (!v) { v = tabViews[name] = VIEWS[name](); v.born = Date.now(); v.scroll = 0; $("#views").append(v.el); }
+  else v.el.hidden = false;
+  stack.push(v); syncBar(); window.scrollTo(0, v.scroll || 0);
 }
 window.addEventListener("popstate", () => {
   if (ignorePop) { ignorePop--; if (!ignorePop && onPop) { const f = onPop; onPop = null; f(); } return; }
@@ -526,6 +576,7 @@ function photoList(v, query, opts) {
   const L = {query, items: [], total: 0, loading: false, done: false, lastDay: null, grid: null, dayN: null, dayCount: 0, v};
   v.list = L;
   const body = el("div"); v.el.append(body);
+  delegate(body, L);
   async function more() {
     if (L.loading || L.done) return;
     L.loading = true;
@@ -543,13 +594,17 @@ function photoList(v, query, opts) {
   function add(it) {
     if (it.d !== L.lastDay || !L.grid) {
       L.lastDay = it.d; L.dayCount = 0;
+      L.group = el("section", "dg");
       const h = el("div", "day"); const b = el("b", null, dayLabel(it.d)); L.dayN = el("span");
-      h.append(b, el("i"), L.dayN); body.append(h);
-      L.grid = el("div", "grid"); body.append(L.grid);
+      h.append(b, el("i"), L.dayN);
+      L.grid = el("div", "grid"); L.group.append(h, L.grid); body.append(L.group);
     }
     L.dayCount++; L.dayN.textContent = String(L.dayCount);
+    // what the day will measure, so the page is the right length before it is drawn
+    const side = (innerWidth - 20) / cols;
+    L.group.style.containIntrinsicSize = "auto " + Math.round(44 + Math.ceil(L.dayCount / cols) * (side + 3)) + "px";
     const i = L.items.length; L.items.push(it);
-    L.grid.append(tile(L, i, it));
+    L.grid.append(tile(i, it));
   }
   function sentinel() {
     const s = el("div", "sentinel"); body.append(s);
@@ -560,20 +615,43 @@ function photoList(v, query, opts) {
   more();
   return L;
 }
-function tile(L, i, it) {
-  const b = el("button", "tile"); b.dataset.id = it.id;
+function tile(i, it) {
+  const b = el("button", "tile"); b.dataset.id = it.id; b.dataset.i = i;
   if (it.v) { b.classList.add("video"); b.append(icon("film", 26)); }
   else { const im = img("/t/" + it.id); im.onload = () => b.classList.add("ok"); b.append(im); }
-  if (it.f) { const s = icon("star", 14, true); s.classList.add("star"); b.append(s); }
+  if (it.f) b.append(starBadge());
   b.append(el("span", "chk"));
-  let t = 0, moved = false, x0 = 0, y0 = 0, long = false;
-  b.addEventListener("pointerdown", e => { long = false; moved = false; x0 = e.clientX; y0 = e.clientY;
-    t = setTimeout(() => { long = true; if (navigator.vibrate) navigator.vibrate(12); startSelect(); toggleSel(b, it.id); }, 480); });
-  b.addEventListener("pointermove", e => { if (Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 10) { moved = true; clearTimeout(t); } });
-  for (const ev of ["pointerup", "pointercancel", "pointerleave"]) b.addEventListener(ev, () => clearTimeout(t));
-  b.addEventListener("contextmenu", e => e.preventDefault());
-  b.addEventListener("click", () => { if (long || moved) return; if (selecting) toggleSel(b, it.id); else openViewer(L, i, b); });
   return b;
+}
+function markFav(id, on) {
+  for (const L of lists()) for (const it of L.items) if (it.id === id) it.f = on;
+  document.querySelectorAll('.tile[data-id="' + id + '"]').forEach(t => {
+    const s = t.querySelector(".star"); if (on && !s) t.insertBefore(starBadge(), t.querySelector(".chk")); if (!on && s) s.remove(); });
+}
+function markGone(ids) {
+  const set = new Set(ids);
+  for (const L of lists()) for (const it of L.items) if (set.has(it.id) && !it.gone) { it.gone = true; L.total = Math.max(0, L.total - 1); }
+  for (const id of ids) document.querySelectorAll('.tile[data-id="' + id + '"]').forEach(t => t.classList.add("gone"));
+}
+function lists() { const out = []; for (const v of stack.concat(Object.values(tabViews))) if (v.list && !out.includes(v.list)) out.push(v.list); return out; }
+function starBadge() { const s = icon("star", 14, true); s.classList.add("star"); return s; }
+function delegate(body, L) {
+  // One listener per list, not six per photo: a long list held thousands of
+  // closures, and building each tile cost more than drawing it.
+  let t = 0, moved = false, x0 = 0, y0 = 0, long = false;
+  const tileAt = e => e.target.closest && e.target.closest(".tile");
+  body.addEventListener("pointerdown", e => {
+    const b = tileAt(e); if (!b) return;
+    long = false; moved = false; x0 = e.clientX; y0 = e.clientY;
+    t = setTimeout(() => { long = true; if (navigator.vibrate) navigator.vibrate(12); startSelect(); toggleSel(b, +b.dataset.id); }, 480);
+  });
+  body.addEventListener("pointermove", e => { if (t && Math.abs(e.clientX - x0) + Math.abs(e.clientY - y0) > 10) { moved = true; clearTimeout(t); t = 0; } }, {passive: true});
+  for (const ev of ["pointerup", "pointercancel"]) body.addEventListener(ev, () => { clearTimeout(t); t = 0; });
+  body.addEventListener("contextmenu", e => { if (tileAt(e)) e.preventDefault(); });
+  body.addEventListener("click", e => {
+    const b = tileAt(e); if (!b || long || moved) return;
+    if (selecting) toggleSel(b, +b.dataset.id); else openViewer(L, +b.dataset.i, b);
+  });
 }
 function empty(title, sub) { const e = el("div", "empty"); e.append(el("b", null, title)); if (sub) e.append(el("span", null, sub)); return e; }
 
@@ -590,7 +668,17 @@ function endSelect() {
   document.querySelectorAll(".tile.sel").forEach(t => t.classList.remove("sel")); picked.clear();
 }
 function toggleSel(b, id) { if (picked.has(id)) { picked.delete(id); b.classList.remove("sel"); } else { picked.add(id); b.classList.add("sel"); } syncSel(); }
-function syncSel() { $("#selN").textContent = picked.size ? n(picked.size, "photo") : "Tap photos"; }
+function syncSel() { $("#selN").textContent = picked.size ? String(picked.size) : "Tap photos"; }
+function zipSheet() {
+  if (!picked.size) return toast("Tap the photos first.");
+  const body = $("#sheetBody"); body.textContent = "";
+  body.append(el("h3", null, "Download " + n(picked.size, "photo")), el("div", "when", "As one ZIP file"));
+  const acts = el("div", "acts");
+  const a = el("button", "btn"); a.append(icon("download", 18), el("span", null, "Phone size"));
+  const b = el("button", "btn ghost"); b.append(icon("download", 18), el("span", null, "Originals"));
+  a.onclick = () => { closeSheet(); zip("phone"); }; b.onclick = () => { closeSheet(); zip("orig"); };
+  acts.append(a, b); body.append(acts); raiseSheet();
+}
 function zip(size) {
   if (!picked.size) return toast("Tap the photos to send first.");
   if (picked.size > 200) return toast("At most 200 at a time.");
@@ -772,10 +860,17 @@ function fitted() {
   const r = it.r || (vimg.naturalWidth && vimg.naturalHeight ? vimg.naturalWidth / vimg.naturalHeight : 16 / 9);
   const w = Math.min(W, H * r); return {w, h: w / r, W, H};
 }
+let rafId = 0;
 function apply(anim) {
+  if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
   vimg.style.transition = anim ? "transform " + ease() : "none";
-  vimg.style.transform = "translate(" + V.tx + "px," + V.ty + "px) scale(" + V.s + ")";
+  vimg.style.transform = "translate3d(" + V.tx + "px," + V.ty + "px,0) scale(" + V.s + ")";
   viewer.classList.toggle("zoomed", V.s > 1.01);
+}
+function frame() {
+  // pointer events come faster than the screen draws (120 Hz touch on a 60 Hz
+  // page): write the transform once per frame, not once per event
+  if (!rafId) rafId = requestAnimationFrame(() => { rafId = 0; apply(false); });
 }
 function show(i, fromTile, dir) {
   const it = V.L.items[i]; if (!it) return;
@@ -784,6 +879,7 @@ function show(i, fromTile, dir) {
   $("#vw").textContent = it.w || "Unknown world";
   $("#vt").textContent = dayLabel(it.d) + (timeOf(it.t) ? " · " + timeOf(it.t) : "");
   $("#vcount").textContent = (i + 1) + " / " + V.L.total;
+  syncFav();
   if (it.v) {
     vimg.hidden = true; vvid.hidden = false; vvid.src = "/o/" + it.id;
   } else {
@@ -803,9 +899,16 @@ function show(i, fromTile, dir) {
   if (i >= V.L.items.length - 8) V.L.more();
 }
 function step(d) {
-  const nI = V.i + d;
+  let nI = V.i + d;
+  while (nI >= 0 && nI < V.L.items.length && V.L.items[nI].gone) nI += d;
   if (nI < 0 || nI >= V.L.items.length) { V.tx = 0; apply(true); return false; }
   show(nI, null, d); return true;
+}
+function syncFav() { const it = V.L && V.L.items[V.i]; const b = $("#vFav"); b.classList.toggle("on", !!(it && it.f)); setIcon(b, "star"); if (it && it.f) b.firstChild.classList.add("fill"); }
+async function toggleFav(it) {
+  const on = !it.f; markFav(it.id, on); syncFav();
+  try { await post("fav", {ids: [it.id], on}); toast(on ? "Added to favorites" : "Removed from favorites"); }
+  catch (e) { markFav(it.id, !on); syncFav(); }
 }
 function clampPan() {
   const f = fitted(), mx = Math.max(0, (f.w * V.s - f.W) / 2), my = Math.max(0, (f.h * V.s - f.H) / 2);
@@ -826,14 +929,14 @@ vstage.addEventListener("pointermove", e => {
   const g = V.g;
   if (g.mode === "pinch" && V.pts.size === 2) {
     const c = mid(), s = Math.max(1, Math.min(5, g.s * dist() / g.d));
-    V.tx = c.x - (g.cx - g.tx) * s / g.s; V.ty = c.y - (g.cy - g.ty) * s / g.s; V.s = s; apply(false); return;
+    V.tx = c.x - (g.cx - g.tx) * s / g.s; V.ty = c.y - (g.cy - g.ty) * s / g.s; V.s = s; frame(); return;
   }
   if (V.pts.size !== 1) return;
   const dx = e.clientX - g.x, dy = e.clientY - g.y;
-  if (V.s > 1.01) { V.tx = g.tx + dx; V.ty = g.ty + dy; clampPan(); apply(false); g.mode = "pan"; return; }
+  if (V.s > 1.01) { V.tx = g.tx + dx; V.ty = g.ty + dy; clampPan(); frame(); g.mode = "pan"; return; }
   if (!g.mode && Math.abs(dx) + Math.abs(dy) > 10) g.mode = Math.abs(dx) > Math.abs(dy) ? "swipe" : (dy > 0 ? "down" : "up");
-  if (g.mode === "swipe") { V.tx = dx; apply(false); }
-  else if (g.mode === "down") { V.ty = dy; V.s = Math.max(.7, 1 - dy / 1600); apply(false); $("#vbg").style.opacity = String(Math.max(.25, 1 - dy / 500)); }
+  if (g.mode === "swipe") { V.tx = dx; frame(); }
+  else if (g.mode === "down") { V.ty = dy; V.s = Math.max(.7, 1 - dy / 1600); frame(); $("#vbg").style.opacity = String(Math.max(.25, 1 - dy / 500)); }
 });
 function endPtr(e) {
   if (!V.pts.has(e.pointerId)) return;
@@ -886,6 +989,14 @@ async function openSheet(focusDownload) {
   if (it.v) { a1.href = a2.href; a1.lastChild.textContent = "Download"; a2.href = "/o/" + it.id; a2.lastChild.textContent = "Open"; a2.firstChild.replaceWith(icon("open", 18)); }
   acts.append(a1, a2);
   body.append(acts);
+  if (EDIT) {
+    const ed = el("div", "acts");
+    const bAlb = el("button", "btn ghost"); bAlb.append(icon("layers", 18), el("span", null, "Add to album"));
+    bAlb.onclick = () => albumPicker([it.id]);
+    const bDel = el("button", "btn danger"); bDel.append(icon("trash", 18), el("span", null, "Recycle Bin"));
+    bDel.onclick = () => recycle([it.id], true);
+    ed.append(bAlb, bDel); body.append(ed);
+  }
   const kv = el("dl", "kv"); body.append(kv);
   raiseSheet();
   try {
@@ -895,7 +1006,18 @@ async function openSheet(focusDownload) {
     if (d.people.length) { const ch = el("div", "chips"); for (const p of d.people) { const c = el("button", "chip", p); c.onclick = () => leaveViewer(() => openPerson({name: p, cover: d.id})); ch.append(c); } row("With", ch); }
     if (d.avatar) row("Avatar", d.avatar);
     if (d.instance) row("Instance", d.instance);
-    if (d.rating) row("Rating", "★".repeat(d.rating));
+    if (EDIT) {
+      const rt = el("div", "rate");
+      const paint = n => [...rt.children].forEach((b, k) => b.classList.toggle("on", k < n));
+      let cur = d.rating || 0;
+      for (let k = 1; k <= 5; k++) {
+        const b = el("button"); b.append(icon("star", 26, true)); b.setAttribute("aria-label", k + " stars");
+        b.onclick = async () => { const nv = cur === k ? 0 : k; paint(nv);
+          try { await post("rate", {ids: [it.id], stars: nv}); cur = nv; toast(nv ? "Rated " + "★".repeat(nv) : "Rating cleared"); } catch (e) { paint(cur); } };
+        rt.append(b);
+      }
+      paint(cur); row("Rating", rt);
+    } else if (d.rating) row("Rating", "★".repeat(d.rating));
     if (d.wh[0]) row("Size", d.wh[0] + " × " + d.wh[1] + " · " + bytes(d.size)); else row("Size", bytes(d.size));
     row("File", d.file);
   } catch (e) { /* the buttons still work */ }
@@ -920,6 +1042,38 @@ function lookSheet() {
   group("Photos per row", [[2, "2"], [3, "3"], [4, "4"], [5, "5"]], cols,
         v => { cols = v; try { localStorage.setItem("cols", v); } catch (e) {} applyCols(); });
   raiseSheet();
+}
+async function albumPicker(ids) {
+  const body = $("#sheetBody"); body.textContent = "";
+  body.append(el("h3", null, "Add to album"), el("div", "when", ids.length === 1 ? "1 photo" : ids.length + " photos"));
+  const box = el("div", "alist"); body.append(box);
+  const nb = el("button"); nb.append(icon("plus", 18), el("b", null, "New album…"));
+  nb.onclick = async () => {
+    const name = (prompt("Name of the new album") || "").trim(); if (!name) return;
+    try { await post("album_new", {ids, name}); delete cache["/api/albums"]; toast("Added to " + name); closeSheet(); endSelect(); } catch (e) {}
+  };
+  box.append(nb);
+  if (!$("#sheet").classList.contains("open")) raiseSheet();
+  let list = [];
+  try { delete cache["/api/albums"]; list = await cached("/api/albums"); } catch (e) {}
+  for (const a of list) {
+    const b = el("button"); b.append(icon("layers", 18), el("b", null, a.name), el("span", null, String(a.n)));
+    b.onclick = async () => { try { await post("album_add", {ids, album: a.id}); delete cache["/api/albums"]; toast("Added to " + a.name); closeSheet(); endSelect(); } catch (e) {} };
+    box.append(b);
+  }
+}
+async function recycle(ids, fromViewer) {
+  const what = ids.length === 1 ? "this photo" : ids.length + " photos";
+  if (!confirm("Move " + what + " to the Recycle Bin on your PC? You can restore it from there.")) return;
+  let out;
+  try { out = await post("recycle", {ids}); } catch (e) { return; }
+  const gone = out.removed || [];
+  markGone(gone);
+  toast(gone.length === 1 ? "Moved to the Recycle Bin" : gone.length + " moved to the Recycle Bin");
+  if (fromViewer && V.open) {
+    if ($("#sheet").classList.contains("open")) closeSheet();
+    if (!step(1) && !step(-1)) closeViewer();
+  }
 }
 function closeSheet(fromPop) { $("#sheet").classList.remove("open"); $("#scrim").classList.remove("open"); if (!fromPop) backThen(1); }
 function leaveViewer(then) {
@@ -976,8 +1130,19 @@ $("#sBack").onclick = () => closeSearch();
 $("#bCols").onclick = () => { cols = cols >= 5 ? 2 : cols + 1; try { localStorage.setItem("cols", cols); } catch (e) {} applyCols(); toast(cols + " per row"); };
 $("#bSel").onclick = () => { if (selecting) endSelect(); else { startSelect(); toast("Tap photos to pick them"); } };
 $("#selX").onclick = endSelect;
-$("#selPhone").onclick = () => zip("phone");
-$("#selOrig").onclick = () => zip("orig");
+$("#selDl").onclick = zipSheet;
+$("#selFav").onclick = async () => {
+  const ids = [...picked]; if (!ids.length) return toast("Tap the photos first.");
+  const items = lists().flatMap(L => L.items).filter(it => picked.has(it.id));
+  const on = !items.every(it => it.f);
+  try { await post("fav", {ids, on}); ids.forEach(id => markFav(id, on)); toast(on ? "Added to favorites" : "Removed from favorites"); endSelect(); } catch (e) {}
+};
+$("#selAlb").onclick = () => { const ids = [...picked]; if (!ids.length) return toast("Tap the photos first."); albumPicker(ids); };
+$("#selDel").onclick = async () => { const ids = [...picked]; if (!ids.length) return toast("Tap the photos first."); await recycle(ids, false); endSelect(); };
+$("#vFav").onclick = () => { const it = V.L.items[V.i]; if (it) toggleFav(it); };
+setIcon($("#selFav"), "star"); setIcon($("#selAlb"), "layers"); setIcon($("#selDel"), "trash"); setIcon($("#selDl"), "download");
+syncEdit();
+api("/api/info").then(i => { EDIT = !!i.edit; syncEdit(); }).catch(() => {});
 applyLook();
 if (CYBER && !sessionStorage.getItem("booted")) { sessionStorage.setItem("booted", "1"); $("#boot").classList.add("run"); setTimeout(() => $("#boot").remove(), 1100); }
 setTab("home");

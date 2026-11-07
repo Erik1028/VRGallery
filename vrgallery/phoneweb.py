@@ -1,9 +1,11 @@
 """Browse the library from a phone on the same Wi-Fi (Settings > Phone access).
 
 A small web server on the home network that a phone's browser opens from a QR
-code. It is READ-ONLY -- the phone can look, open the full image and download
-it; nothing here changes, moves or deletes anything -- and it is off unless
-switched on.
+code, off unless switched on. It is READ-ONLY by default -- the phone can look,
+open the full image and download it. A second switch in Settings lets it change
+things too: favorites, ratings, albums, and moving photos to the Recycle Bin
+(never deleting them outright). Those requests are handed to the window, which
+does them with its own actions on its own thread; see POST /api/act.
 
 Who may look: whoever holds the link's key. The QR code carries it once
 (?k=...); the server answers with a cookie holding it and a redirect to a clean
@@ -16,6 +18,7 @@ What is served is what the app shows: photos that are present (not missing,
 not in the Recycle Bin). Names -- worlds, players -- come from VRChat's logs,
 so the page never builds HTML out of them: everything is set as text.
 """
+import gzip
 import io
 import json
 import mimetypes
@@ -34,6 +37,8 @@ VIEW_PX = 1600               # the long edge of what the viewer loads: a phone s
 PAGE_MAX = 240
 ZIP_MAX = 200                # photos in one ZIP download
 FAIL_LIMIT, FAIL_WINDOW = 30, 600.0
+ACTS = ("fav", "rate", "album_add", "album_new", "album_remove", "recycle")
+ACT_MAX_IDS = 500
 
 
 def new_token():
@@ -79,7 +84,11 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header(k, v)
         self.end_headers()
 
-    def _bytes(self, code, body, ctype, extra=()):
+    def _bytes(self, code, body, ctype, extra=(), squeeze=False):
+        if squeeze and len(body) > 1024 and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+            # the page is 60 KB of text and a list page 15 KB: a fifth of it on the air
+            body = gzip.compress(body, 5)
+            extra = tuple(extra) + (("Content-Encoding", "gzip"), ("Vary", "Accept-Encoding"))
         self._head(code, ctype, len(body), extra)
         if self.command != "HEAD":
             try:
@@ -88,8 +97,8 @@ class _Handler(BaseHTTPRequestHandler):
                 pass
 
     def _json(self, payload, code=200):
-        self._bytes(code, json.dumps(payload).encode("utf-8"),
-                    "application/json; charset=utf-8", (("Cache-Control", "no-store"),))
+        self._bytes(code, json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+                    "application/json; charset=utf-8", (("Cache-Control", "no-store"),), squeeze=True)
 
     def _refuse(self, code=403):
         body = (_REFUSED_HTML if code == 403 else _BUSY_HTML).encode("utf-8")
@@ -174,14 +183,60 @@ class _Handler(BaseHTTPRequestHandler):
             return self._bytes(200, body, "application/manifest+json")
         return self._bytes(204, b"", "image/x-icon")
 
+    def do_POST(self):
+        """The phone changing something. Read-only unless Settings allows it;
+        the key as always, and a header of our own that a form on some other
+        web page cannot add (with the SameSite cookie: no cross-site request
+        gets through). The work itself is the window's."""
+        u = urlparse(self.path)
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        if n < 0 or n > 65536:
+            self.close_connection = True
+            return self._json({"error": "too large"}, 413)
+        raw = self.rfile.read(n) if n else b""
+        if self._blocked():
+            return self._refuse(429)
+        if not self._key_ok(self._cookie_key()):
+            self._failed()
+            return self._refuse()
+        if u.path != "/api/act":
+            return self._json({"error": "unknown"}, 404)
+        if self.headers.get("X-VRG") != "1":
+            return self._json({"error": "refused"}, 403)
+        origin = self.headers.get("Origin")
+        if origin and urlparse(origin).netloc != (self.headers.get("Host") or ""):
+            return self._json({"error": "refused"}, 403)
+        if not self.server.can_edit():
+            return self._json({"error": "Changes from the phone are off. Turn them on in "
+                                        "VR Gallery > Settings > Phone access."}, 403)
+        try:
+            data = json.loads(raw.decode("utf-8") or "{}")
+        except (ValueError, UnicodeError):
+            return self._json({"error": "bad request"}, 400)
+        if not isinstance(data, dict) or data.get("do") not in ACTS:
+            return self._json({"error": "bad request"}, 400)
+        ids = data.get("ids") or []
+        if not isinstance(ids, list) or len(ids) > ACT_MAX_IDS or \
+                not all(isinstance(i, int) and not isinstance(i, bool) and i > 0 for i in ids):
+            return self._json({"error": "bad request"}, 400)
+        try:
+            out = self.server.act(data["do"], data)
+        except Exception:
+            out = {"ok": False, "error": "failed"}
+        return self._json(out or {"ok": False}, 200 if (out or {}).get("ok") else 409)
+
     def _route(self, path, q):
         srv = self.server
         if path == "/":
             return self._bytes(200, page_html(srv.theme()).encode("utf-8"),
-                               "text/html; charset=utf-8", (("Cache-Control", "no-store"),))
+                               "text/html; charset=utf-8", (("Cache-Control", "no-store"),), squeeze=True)
         if path == "/api/info":
             total, _size, favs = srv.db.counts()
-            return self._json({"photos": total, "favorites": favs, "name": srv.app_name})
+            return self._json({"photos": total, "favorites": favs, "name": srv.app_name,
+                               "edit": bool(srv.can_edit())})
         if path == "/api/photos":
             return self._json(self._photos(q))
         if path == "/api/home":
@@ -273,6 +328,7 @@ class _Handler(BaseHTTPRequestHandler):
             "wh": [row["width"] or 0, row["height"] or 0], "v": bool(row["is_video"]),
             "world_id": row["world_id"] or "", "instance": row["instance_type"] or "",
             "avatar": row["avatar_name"] or "",
+            "albums": [a for a, in self.server.db.albums_of(pid)],
         })
 
     def _home(self):
@@ -359,9 +415,9 @@ class _Handler(BaseHTTPRequestHandler):
             with open(tp, "rb") as fh:
                 body = fh.read()
         except OSError:
-            # not made yet: one in memory for this answer, nothing written --
+            # not made yet: one in memory, kept a while, nothing written --
             # this server never changes the library
-            body = _jpeg(row["path"], imaging.THUMB_PX, 80)
+            body = self._remembered(("t",) + _key(row), lambda: _jpeg(row["path"], imaging.THUMB_PX, 80), 240)
             if body is None:
                 return self._json({"error": "unreadable"}, 404)
         return self._bytes(200, body, "image/jpeg", (("Cache-Control", "private, max-age=86400"),))
@@ -369,25 +425,31 @@ class _Handler(BaseHTTPRequestHandler):
     def _view(self, row, download=False):
         if row["is_video"]:
             return self._json({"error": "a recording has no picture"}, 404)
-        srv = self.server
-        key = (row["path"], row["mtime"], row["filesize"])
-        with srv.lock:
-            body = srv.views.get(key)
-            if body is not None:
-                srv.views.move_to_end(key)
+        body = self._remembered(("v",) + _key(row), lambda: _jpeg(row["path"], VIEW_PX, 84), 48)
         if body is None:
-            body = _jpeg(row["path"], VIEW_PX, 86)
-            if body is None:
-                return self._json({"error": "unreadable"}, 404)
-            with srv.lock:
-                srv.views[key] = body
-                while len(srv.views) > 16:
-                    srv.views.popitem(last=False)
+            return self._json({"error": "unreadable"}, 404)
         extra = [("Cache-Control", "private, max-age=86400")]
         if download:
             name = os.path.splitext(os.path.basename(row["path"]))[0] + ".jpg"
             extra.append(("Content-Disposition", "attachment; filename*=UTF-8''" + quote(name)))
         return self._bytes(200, body, "image/jpeg", extra)
+
+    def _remembered(self, key, make, keep):
+        """Bytes kept in memory by key (the newest `keep` of their kind)."""
+        srv = self.server
+        with srv.lock:
+            body = srv.views.get(key)
+            if body is not None:
+                srv.views.move_to_end(key)
+                return body
+        body = make()
+        if body is not None:
+            with srv.lock:
+                srv.views[key] = body
+                kind = [k for k in srv.views if k[0] == key[0]]
+                for k in kind[:max(0, len(kind) - keep)]:
+                    srv.views.pop(k, None)
+        return body
 
     def _original(self, row, download):
         path = row["path"]
@@ -437,15 +499,29 @@ class _Handler(BaseHTTPRequestHandler):
         return None
 
 
+def _key(row):
+    return (row["path"], row["mtime"], row["filesize"])
+
+
 def _jpeg(path, px, quality):
-    """The photo fitted inside px x px, upright, as JPEG bytes -- or None."""
+    """The photo fitted inside px x px, upright, as JPEG bytes -- or None.
+
+    Measured on a 4K PNG: 150 ms to decode, then 110 ms for LANCZOS straight
+    down to 1600 -- most of the wait for the viewer's picture. Halving with a
+    box filter first while the picture is still twice the size costs ~10 ms
+    and leaves LANCZOS a quarter of the pixels; at 1600 px nobody can tell.
+    """
     try:
         from PIL import Image, ImageOps
         with Image.open(path) as im:
-            im = ImageOps.exif_transpose(im).convert("RGB")
+            im.draft("RGB", (px, px))                  # a JPEG source decodes small at once
+            im = ImageOps.exif_transpose(im)
+            while max(im.size) >= 2 * px:
+                im = im.reduce(2)
+            im = im.convert("RGB")
             im.thumbnail((px, px), Image.LANCZOS)
             out = io.BytesIO()
-            im.save(out, "JPEG", quality=quality, optimize=True)
+            im.save(out, "JPEG", quality=quality)
         return out.getvalue()
     except Exception:
         return None
@@ -454,8 +530,11 @@ def _jpeg(path, px, quality):
 class PhoneServer:
     """The server, started and stopped by the window to match the config."""
 
-    def __init__(self, db, theme, app_name="VR Gallery", self_names=None, icon_png=b""):
+    def __init__(self, db, theme, app_name="VR Gallery", self_names=None, icon_png=b"",
+                 can_edit=None, act=None):
         self.db = db
+        self._can_edit = can_edit or (lambda: False)
+        self._act = act or (lambda kind, data: {"ok": False, "error": "not here"})
         self._theme = theme
         self.app_name = app_name
         self._self_names = self_names or (lambda: ())
@@ -485,6 +564,8 @@ class PhoneServer:
         srv.app_name = self.app_name
         srv.self_names = self._self_names
         srv.icon_png = self.icon_png
+        srv.can_edit = self._can_edit
+        srv.act = self._act
         srv.lock = threading.Lock()
         srv.fails = {}
         srv.views = OrderedDict()

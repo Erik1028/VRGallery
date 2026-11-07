@@ -2053,9 +2053,17 @@ class SettingsPage(QWidget):
         pcol.addStretch(1)
         pbl.addLayout(pcol, 1)
         card_ph.vbox.addWidget(self.phone_box)
+        self.chk_phone_edit = QCheckBox(
+            "Allow changes from the phone: favorites, ratings, albums, and moving photos "
+            "to the Recycle Bin")
+        self.chk_phone_edit.setChecked(bool(self.main.cfg.get("phone_allow_changes")))
+        self.chk_phone_edit.toggled.connect(
+            lambda on: self.main.cfg.set("phone_allow_changes", bool(on)))
+        card_ph.vbox.addWidget(self.chk_phone_edit)
         hint_ph = QLabel(
-            "Read-only: the phone can look at, open and download photos, never change "
-            "or delete them. It works on your home network while VR Gallery is running. "
+            "Without the second box it is read-only: the phone can look at, open and "
+            "download photos, nothing more. With it, deleting still only ever moves photos "
+            "to the Recycle Bin. It works on your home network while VR Gallery is running. "
             "New link locks out every phone that used the old one. If Windows asks "
             "whether VR Gallery may use private networks, allow it.")
         hint_ph.setWordWrap(True)
@@ -2420,6 +2428,7 @@ class SettingsPage(QWidget):
     def _refresh_phone(self):
         on = self.main.phone.running
         self.phone_box.setVisible(on)
+        self.chk_phone_edit.setVisible(on)
         if on:
             self.ed_phone.setText(self.main.phone.address())
             self.lab_qr.setPixmap(qr_pixmap(self.main.phone.link(), QR_PX,

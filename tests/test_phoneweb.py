@@ -41,6 +41,20 @@ def lib(tmp_path):
     db.close()
 
 
+def _post(srv, payload, cookie="s3cret-key", headers=None, path="/api/act"):
+    c = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
+    h = {"Content-Type": "application/json", "X-VRG": "1"}
+    h.update(headers or {})
+    if cookie:
+        h["Cookie"] = f"{phoneweb.COOKIE}={cookie}"
+    body = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+    c.request("POST", path, body=body, headers={k: v for k, v in h.items() if v is not None})
+    r = c.getresponse()
+    data = r.read()
+    c.close()
+    return r, data
+
+
 def _get(srv, path, cookie=None, headers=None, method="GET"):
     c = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
     h = dict(headers or {})
@@ -133,11 +147,13 @@ def test_a_photo_that_is_gone_is_not_served_even_by_id(lib):
         assert r.status == 404, path
 
 
-def test_it_is_read_only(lib):
+def test_it_is_read_only_unless_settings_say_otherwise(lib):
     srv, _db, ids = lib
-    for method in ("POST", "PUT", "DELETE"):
+    for method in ("PUT", "DELETE"):
         r, _ = _get(srv, f"/api/photo/{ids[0]}", cookie="s3cret-key", method=method)
         assert r.status in (405, 501), method
+    r, body = _post(srv, {"do": "fav", "ids": [ids[0]], "on": True})
+    assert r.status == 403 and b"off" in body
 
 
 def test_a_new_link_locks_the_old_phones_out(lib):
@@ -221,3 +237,57 @@ def test_the_page_offers_liquid_glass_and_builds_no_html_from_data():
     assert "glass" in phonepage.PAGE and "backdrop-filter" in phonepage.PAGE
     assert "innerHTML" not in phonepage.PAGE and "insertAdjacentHTML" not in phonepage.PAGE
     assert "outerHTML" not in phonepage.PAGE and "document.write" not in phonepage.PAGE
+
+
+@pytest.fixture()
+def editable(lib):
+    """The same library with Settings' second box ticked and a stand-in
+    for the window, which records what it was asked."""
+    _srv, db, ids = lib
+    asked = []
+    def act(kind, data):
+        asked.append((kind, data))
+        return {"ok": True, "removed": data.get("ids", [])}
+    srv = phoneweb.PhoneServer(db, lambda: {"name": "VR Gallery"}, can_edit=lambda: True, act=act)
+    assert srv.start(0, "s3cret-key", host="127.0.0.1")
+    yield srv, ids, asked
+    srv.stop()
+
+
+def test_a_change_reaches_the_window_only_through_every_check(editable):
+    srv, ids, asked = editable
+    r, _ = _post(srv, {"do": "fav", "ids": [ids[0]], "on": True})
+    assert r.status == 200 and asked == [("fav", {"do": "fav", "ids": [ids[0]], "on": True})]
+    asked.clear()
+    r, _ = _post(srv, {"do": "fav", "ids": [ids[0]]}, cookie=None)
+    assert r.status == 403, "no key"
+    r, _ = _post(srv, {"do": "fav", "ids": [ids[0]]}, headers={"X-VRG": None})
+    assert r.status == 403, "a form on another site cannot add our header"
+    r, _ = _post(srv, {"do": "fav", "ids": [ids[0]]}, headers={"Origin": "http://evil.example"})
+    assert r.status == 403, "another site's page"
+    for bad in ({"do": "format_c"}, {"do": "fav", "ids": ["1"]}, {"do": "fav", "ids": [True]},
+                {"do": "fav", "ids": list(range(1, 600))}, b"not json"):
+        r, _ = _post(srv, bad)
+        assert r.status == 400, bad
+    r, _ = _post(srv, b"x" * 70000)
+    assert r.status == 413
+    assert asked == [], "nothing that failed a check reached the window"
+
+
+def test_the_details_say_which_albums_a_photo_is_in(lib):
+    srv, db, ids = lib
+    aid = db.create_album("Trip", "2026-11-07T10:00:00")
+    db.album_add(aid, [ids[1]], "2026-11-07T10:00:00")
+    _r, body = _get(srv, f"/api/photo/{ids[1]}", cookie="s3cret-key")
+    assert json.loads(body)["albums"] == [aid]
+
+
+def test_text_travels_gzipped_when_the_phone_takes_it(lib):
+    srv, _db, _ids = lib
+    import gzip
+    r, body = _get(srv, "/", cookie="s3cret-key", headers={"Accept-Encoding": "gzip, br"})
+    assert r.getheader("Content-Encoding") == "gzip"
+    assert b"<html" in gzip.decompress(body)
+    r, body = _get(srv, "/api/photos?f=all", cookie="s3cret-key", headers={"Accept-Encoding": "gzip"})
+    assert r.getheader("Content-Encoding") is None, "a small answer is not worth squeezing"
+    assert json.loads(body)["total"] == 3

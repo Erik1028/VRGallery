@@ -95,6 +95,33 @@ RE_WORLD_ID = re.compile(r"^wrld_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}"
                          r"-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 
+class _PhoneActs(QObject):
+    """A change asked for from the phone, done on the GUI thread with the
+    window's own actions; the server's thread waits for the answer."""
+    asked = Signal(object)
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        self.asked.connect(self._run, Qt.QueuedConnection)
+
+    def __call__(self, kind, data):
+        import threading
+        job = {"kind": kind, "data": data, "done": threading.Event(), "out": None}
+        self.asked.emit(job)
+        if not job["done"].wait(20):
+            return {"ok": False, "error": "VR Gallery on the PC did not answer."}
+        return job["out"]
+
+    def _run(self, job):
+        try:
+            job["out"] = self.win.phone_act(job["kind"], job["data"])
+        except Exception:
+            job["out"] = {"ok": False, "error": "That did not work."}
+        finally:
+            job["done"].set()
+
+
 def _png(pm):
     """A pixmap as PNG bytes -- made here, on the GUI thread, for a server
     thread to hand out."""
@@ -279,7 +306,9 @@ class MainWindow(QMainWindow):
         self.phone = phoneweb.PhoneServer(
             self.db, self._phone_theme, paths.APP_NAME,
             self_names=lambda: sorted(self.cfg.self_names),
-            icon_png=_png(icons.logo_pixmap(192, 1.0)))
+            icon_png=_png(icons.logo_pixmap(192, 1.0)),
+            can_edit=lambda: bool(self.cfg.get("phone_allow_changes")),
+            act=_PhoneActs(self))
         self.apply_phone_settings()
 
         QShortcut(QKeySequence("F5"), self, self.start_index)
@@ -838,6 +867,60 @@ class MainWindow(QMainWindow):
             self.cfg.set("phone_token", token)
         if not self.phone.start(int(self.cfg.get("phone_port") or phoneweb.DEFAULT_PORT), token):
             self.toast("Phone access could not start: " + self.phone.error, "err")
+
+    def phone_act(self, kind, data):
+        """Do what the phone asked (phoneweb validated the shape; the switch in
+        Settings was checked there too, and is checked again here). Deleting
+        is the Recycle Bin, as on the PC -- the phone asked its own question
+        first, so no dialog waits on this screen for an answer nobody is near."""
+        if not self.cfg.get("phone_allow_changes"):
+            return {"ok": False, "error": "Changes from the phone are off."}
+        ids = [int(i) for i in data.get("ids") or []]
+        when = datetime.now().isoformat(timespec="seconds")
+        n = len(ids)
+        if kind == "fav":
+            on = bool(data.get("on"))
+            self.act_favorite(ids, on)
+            return {"ok": True, "on": on}
+        if kind == "rate":
+            self.act_rate(ids, max(0, min(5, int(data.get("stars") or 0))))
+            return {"ok": True}
+        if kind in ("album_add", "album_remove"):
+            aid = int(data.get("album") or 0)
+            name = self.db.album_name(aid)
+            if not name:
+                return {"ok": False, "error": "That album is gone."}
+            if kind == "album_add":
+                self._album_add(aid, name, ids)
+            else:
+                self.db.album_remove(aid, ids)
+                self.toast(f"From your phone: {n} {fmt.plural(n, 'photo')} taken out of {name}.", "ok")
+            if self.stack.currentWidget() is self.page_albums:
+                self.page_albums.refresh()
+            return {"ok": True}
+        if kind == "album_new":
+            name = str(data.get("name") or "").strip()[:80]
+            if not name:
+                return {"ok": False, "error": "The album needs a name."}
+            aid = self.db.create_album(name, when)
+            if not aid:
+                return {"ok": False, "error": "Could not make that album."}
+            if ids:
+                self._album_add(aid, name, ids)
+            return {"ok": True, "album": aid, "name": name}
+        if kind == "recycle":
+            rows = self.db.photos_by_ids_full(ids)
+            removed, err = winutil.recycle([r["path"] for r in rows])
+            gone = {os.path.normcase(os.path.abspath(p)) for p in removed}
+            done = [r["id"] for r in rows if os.path.normcase(os.path.abspath(r["path"])) in gone]
+            self.db.mark_recycled(done, when)
+            k = len(done)
+            self.toast(f"From your phone: {k} {fmt.plural(k, 'photo')} moved to the Recycle Bin."
+                       + (f" ({err})" if err else ""), "ok" if k == len(rows) else "err")
+            self.after_photos_changed()
+            return {"ok": bool(done) or not rows, "removed": done,
+                    "error": err or ("" if done or not rows else "Nothing could be moved.")}
+        return {"ok": False, "error": "Unknown."}
 
     def _phone_theme(self):
         """The phone page's colours: the look on screen. Runs on a server

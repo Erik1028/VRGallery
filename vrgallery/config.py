@@ -34,6 +34,7 @@ DEFAULTS = {
     "phone_enabled": False,
     "phone_port": 8772,       # 8770 Lumos, 8771 the local API
     "phone_token": "",
+    "phone_allow_changes": False,   # favorites, ratings, albums, Recycle Bin from the phone
     # in-world picture frame
     "frame_dir": "",
     "frame_publish_cmd": "",

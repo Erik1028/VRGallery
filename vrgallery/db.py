@@ -766,6 +766,12 @@ class Database:
                 [(aid, p) for p in pids])
             self._conn.commit()
 
+    def albums_of(self, pid):
+        """The ids of the albums a photo is in."""
+        with self._lock:
+            return self._conn.execute(
+                "SELECT album_id FROM album_photos WHERE photo_id=?", (pid,)).fetchall()
+
     def album_name(self, aid):
         with self._lock:
             r = self._conn.execute("SELECT name FROM albums WHERE id=?", (aid,)).fetchone()
