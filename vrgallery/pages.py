@@ -4,7 +4,8 @@ from datetime import date, datetime
 
 from PySide6.QtCore import (QAbstractListModel, QModelIndex, QRect, QRectF, QSize, Qt, QThread,
                             Signal)
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import (QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen,
+                           QPixmap)
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox,
                                QFileDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                                QListView, QMenu, QMessageBox, QProgressBar, QPushButton,
@@ -1821,6 +1822,33 @@ class CleanupPage(QWidget):
 
 # ---------------------------------------------------------------- settings
 
+QR_PX = 176
+
+
+def qr_pixmap(text, px, dpr=1.0):
+    """A QR code of `text`, black on white with its quiet zone, px square.
+    Whole device pixels per module, centred, so a phone's camera reads it."""
+    import qrcode
+    q = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, border=2)
+    q.add_data(text)
+    q.make(fit=True)
+    m = q.get_matrix()
+    n = len(m)
+    size = int(px * dpr)
+    cell = max(1, size // n)
+    off = (size - cell * n) // 2
+    pm = QPixmap(size, size)
+    pm.fill(Qt.white)
+    p = QPainter(pm)
+    for y, row in enumerate(m):
+        for x, on in enumerate(row):
+            if on:
+                p.fillRect(off + x * cell, off + y * cell, cell, cell, Qt.black)
+    p.end()
+    pm.setDevicePixelRatio(dpr)
+    return pm
+
+
 class SettingsPage(QWidget):
     def __init__(self, main, parent=None):
         super().__init__(parent)
@@ -1989,6 +2017,51 @@ class SettingsPage(QWidget):
         hint_api.setStyleSheet("color:%s; font-size:11px;" % style.PAL["faint"])
         card_api.vbox.addWidget(hint_api)
         v.addWidget(card_api)
+
+        # phone access: the library in a phone's browser on the home Wi-Fi
+        card_ph = widgets.Card("PHONE ACCESS")
+        self.chk_phone = QCheckBox("Let my phone browse the library over Wi‑Fi")
+        self.chk_phone.setChecked(bool(self.main.cfg.get("phone_enabled")))
+        self.chk_phone.toggled.connect(self._toggle_phone)
+        card_ph.vbox.addWidget(self.chk_phone)
+        self.phone_box = QWidget()
+        pbl = QHBoxLayout(self.phone_box)
+        pbl.setContentsMargins(0, 4, 0, 0)
+        pbl.setSpacing(16)
+        self.lab_qr = QLabel()
+        self.lab_qr.setFixedSize(QR_PX, QR_PX)
+        pbl.addWidget(self.lab_qr, 0, Qt.AlignTop)
+        pcol = QVBoxLayout()
+        pcol.setSpacing(8)
+        how = QLabel("Point your phone's camera at the code: the gallery opens in its "
+                     "browser, and the phone remembers it from then on.")
+        how.setWordWrap(True)
+        pcol.addWidget(how)
+        self.ed_phone = QLineEdit("")
+        self.ed_phone.setReadOnly(True)
+        pcol.addWidget(self.ed_phone)
+        prow = QHBoxLayout()
+        prow.setSpacing(8)
+        b_pcopy = widgets.ghost_btn("Copy link", "copy")
+        b_pcopy.clicked.connect(self._copy_phone_link)
+        b_pnew = widgets.ghost_btn("New link", "refresh")
+        b_pnew.clicked.connect(self._new_phone_link)
+        prow.addWidget(b_pcopy)
+        prow.addWidget(b_pnew)
+        prow.addStretch(1)
+        pcol.addLayout(prow)
+        pcol.addStretch(1)
+        pbl.addLayout(pcol, 1)
+        card_ph.vbox.addWidget(self.phone_box)
+        hint_ph = QLabel(
+            "Read-only: the phone can look at, open and download photos, never change "
+            "or delete them. It works on your home network while VR Gallery is running. "
+            "New link locks out every phone that used the old one. If Windows asks "
+            "whether VR Gallery may use private networks, allow it.")
+        hint_ph.setWordWrap(True)
+        hint_ph.setStyleSheet("color:%s; font-size:11px;" % style.PAL["faint"])
+        card_ph.vbox.addWidget(hint_ph)
+        v.addWidget(card_ph)
 
         # backup
         card_bk = widgets.Card("BACKUP")
@@ -2237,6 +2310,7 @@ class SettingsPage(QWidget):
         except OSError:
             self.lab_cache.setText("")
         self._refresh_api_url()
+        self._refresh_phone()
         self._refresh_backup_label()
         self._refresh_quest_label()
 
@@ -2323,6 +2397,33 @@ class SettingsPage(QWidget):
     def _refresh_api_url(self):
         url = self.main.api.url("discord") if self.main.api.running else ""
         self.ed_api_url.setText(url or "(API is off)")
+
+    def _toggle_phone(self, on):
+        self.main.cfg.set("phone_enabled", bool(on))
+        self.main.apply_phone_settings()
+        self._refresh_phone()
+
+    def _new_phone_link(self):
+        from .phoneweb import new_token
+        self.main.cfg.set("phone_token", new_token())
+        self.main.apply_phone_settings()
+        self._refresh_phone()
+        self.main.toast("New link: scan the code again on your phone.", "info")
+
+    def _copy_phone_link(self):
+        link = self.main.phone.link()
+        if link:
+            from PySide6.QtWidgets import QApplication
+            QApplication.clipboard().setText(link)
+            self.main.toast("Phone link copied. It opens the gallery for whoever has it.", "ok")
+
+    def _refresh_phone(self):
+        on = self.main.phone.running
+        self.phone_box.setVisible(on)
+        if on:
+            self.ed_phone.setText(self.main.phone.address())
+            self.lab_qr.setPixmap(qr_pixmap(self.main.phone.link(), QR_PX,
+                                            self.devicePixelRatioF()))
 
     def _pick_backup_dir(self):
         d = QFileDialog.getExistingDirectory(self, "Choose the backup folder",

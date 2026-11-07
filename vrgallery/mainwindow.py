@@ -19,6 +19,7 @@ from .gridmodel import ThumbCache
 from .gridpage import GridPage
 from .homepage import HomePage, LivePill
 from .httpapi import LocalApi, new_token
+from . import phoneweb
 from .lightbox import Lightbox
 from .pages import (AlbumsPage, AvatarsPage, CleanupPage, MemoriesPage, MomentsPage,
                     PeoplePage, PersonPage, SessionsPage, SettingsPage, StatsPage,
@@ -263,6 +264,8 @@ class MainWindow(QMainWindow):
         self.api.signals.command.connect(self._on_api_command)
         self.api.signals.log.connect(self.toast)
         self.apply_api_settings()
+        self.phone = phoneweb.PhoneServer(self.db, self._phone_theme, paths.APP_NAME)
+        self.apply_phone_settings()
 
         QShortcut(QKeySequence("F5"), self, self.start_index)
         QShortcut(QKeySequence("Ctrl+F"), self, self._focus_search)
@@ -808,6 +811,35 @@ class MainWindow(QMainWindow):
             token = new_token()
             self.cfg.set("api_token", token)
         self.api.start(int(self.cfg.get("api_port") or 8771), token)
+
+    def apply_phone_settings(self):
+        """(Re)start or stop the phone's web gallery to match the config."""
+        self.phone.stop()
+        if not self.cfg.get("phone_enabled"):
+            return
+        token = (self.cfg.get("phone_token") or "").strip()
+        if not token:
+            token = phoneweb.new_token()
+            self.cfg.set("phone_token", token)
+        if not self.phone.start(int(self.cfg.get("phone_port") or phoneweb.DEFAULT_PORT), token):
+            self.toast("Phone access could not start: " + self.phone.error, "err")
+
+    def _phone_theme(self):
+        """The phone page's colours: the look on screen. Runs on a server
+        thread -- dict reads only. 1995's grey stays on the desktop; the phone
+        gets the dark Modern ground with the accent picked in Settings."""
+        if style.CLASSIC:
+            P = dict(style.PALETTES["midnight"])
+            P.update(star=style.PAL.get("star", "#ffd166"))
+            accent = style.saved_accent(self.cfg.get("accent"))["a"]
+        else:
+            P, accent = style.PAL, style.ACTIVE["a"]
+        return {"name": paths.APP_NAME, "cyber": style.CYBER,
+                "c_bg": P["bg"], "c_text": P["text"], "c_dim": P["dim"],
+                "c_surface": P["surface"], "c_surface2": P["surface2"],
+                "c_border": P["border"], "c_edge": P.get("border2", P["border"]),
+                "c_accent": accent, "c_star": P.get("star", "#ffd166"),
+                "c_tag": "#f2e34b", "c_ink": "#0b0a0c"}
 
     def _api_status(self):
         """Runs on an API worker thread — DB access only, no widgets."""
@@ -1673,6 +1705,7 @@ class MainWindow(QMainWindow):
         except (RuntimeError, ValueError):
             pass
         self.api.stop()
+        self.phone.stop()
         self.tray.hide()
         self.slideshow.stop()
         # A QThread that is still running when its Python wrapper is collected

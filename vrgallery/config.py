@@ -30,6 +30,10 @@ DEFAULTS = {
     "api_enabled": True,
     "api_port": 8771,         # (not 8770: that is Lumos's)
     "api_token": "",
+    # phone access: the library in a phone's browser on the home Wi-Fi (phoneweb.py)
+    "phone_enabled": False,
+    "phone_port": 8772,       # 8770 Lumos, 8771 the local API
+    "phone_token": "",
     # in-world picture frame
     "frame_dir": "",
     "frame_publish_cmd": "",
