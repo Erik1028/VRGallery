@@ -79,6 +79,11 @@ struct ViewerView: View {
             }
         } message: { Text("On your PC. You can restore it from there.") }
         .preferredColorScheme(.dark)
+        .task {
+            guard AppModel.screen == "info" else { return }     // the simulator job's screenshot
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            showInfo = true
+        }
     }
 
     private func toggleChrome() {

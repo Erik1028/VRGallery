@@ -8,7 +8,7 @@ struct PhotosTab: View {
         var id: String { rawValue }
     }
 
-    @State private var mode = Mode.all
+    @State private var mode: Mode = AppModel.screen == "months" ? .months : .all
     @StateObject private var all = PhotoList(.all)
     @StateObject private var favs = PhotoList(.favorites)
     @State private var query = ""

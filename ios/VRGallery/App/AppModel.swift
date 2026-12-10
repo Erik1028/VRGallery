@@ -23,8 +23,17 @@ final class AppModel: ObservableObject {
 
     private var toastTask: Task<Void, Never>?
 
+    /// The simulator job's launch arguments (.github/workflows/ios.yml): `-vrgLink <link>` pairs
+    /// without saving anything, `-vrgScreen <name>` opens one state for its screenshot. A phone
+    /// never starts the app with them.
+    static let screen = UserDefaults.standard.string(forKey: "vrgScreen") ?? ""
+
     init() {
-        link = PCLink.saved()
+        if let s = UserDefaults.standard.string(forKey: "vrgLink"), let l = PCLink(s) {
+            link = l
+        } else {
+            link = PCLink.saved()
+        }
         if link != nil { Task { await check() } }
     }
 

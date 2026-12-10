@@ -1,4 +1,7 @@
-# Builds the VR Gallery iPhone app as an UNSIGNED .ipa for LiveContainer (it signs on install).
+# Builds the VR Gallery iPhone app as an UNSIGNED .ipa for LiveContainer (it signs on install),
+# and, in the simulator job, runs it against a stand-in for the PC's Phone access server
+# (ios/tools/mock_pc.py: same endpoints, an invented library) and screenshots every screen --
+# real network code, real Liquid Glass on the iOS 26 simulator.
 # Runs only when the iOS sources change (or by hand), so the Windows app is unaffected.
 name: iOS app (.ipa)
 
@@ -60,3 +63,87 @@ jobs:
         with:
           name: build-log
           path: build.log
+
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Select Xcode 26
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+
+      - name: Build for the simulator
+        run: |
+          set +e
+          xcodebuild -project ios/VRGallery.xcodeproj -scheme VRGallery -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build-sim \
+            CODE_SIGNING_ALLOWED=NO build > sim-build.log 2>&1
+          rc=$?
+          grep -E "error:" sim-build.log | sort -u | head -60
+          tail -5 sim-build.log
+          exit $rc
+
+      - name: Start the stand-in PC
+        run: |
+          pip install pillow
+          nohup python ios/tools/mock_pc.py --port 8772 --key simkey > mock.log 2>&1 &
+          for i in $(seq 1 40); do
+            curl -sf -H "Authorization: Bearer simkey" http://127.0.0.1:8772/api/info && break
+            sleep 1
+          done
+
+      - name: Boot an iPhone simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python ios/tools/pick_sim.py)
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 \
+            --wifiBars 3 --cellularBars 4 || true
+
+      - name: Screenshots of every screen
+        run: |
+          APP=$(ls -d build-sim/Build/Products/*-iphonesimulator/VRGallery.app | head -1)
+          xcrun simctl install "$UDID" "$APP"
+          mkdir -p shots
+          LINK="http://127.0.0.1:8772/?k=simkey"
+          shot() {
+            name=$1; wait=$2; shift 2
+            xcrun simctl launch --terminate-running-process "$UDID" vrgallery.phone.app "$@"
+            sleep "$wait"
+            xcrun simctl io "$UDID" screenshot "shots/$name.png"
+          }
+          shot 01-connect 5 -vrgScreen connect
+          shot 02-home 9 -vrgLink "$LINK" -vrgScreen home
+          shot 03-photos 8 -vrgLink "$LINK" -vrgScreen photos
+          shot 04-months 7 -vrgLink "$LINK" -vrgScreen months
+          shot 05-worlds 7 -vrgLink "$LINK" -vrgScreen worlds
+          shot 06-people 7 -vrgLink "$LINK" -vrgScreen people
+          shot 07-albums 7 -vrgLink "$LINK" -vrgScreen albums
+          shot 08-select 8 -vrgLink "$LINK" -vrgScreen select
+          shot 09-viewer 9 -vrgLink "$LINK" -vrgScreen viewer
+          shot 10-info 11 -vrgLink "$LINK" -vrgScreen info
+          ls -la shots
+          # the app talked to the stand-in PC: every screen above asked it for something
+          grep -c . mock.log || true
+
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-screenshots
+          path: |
+            shots
+            mock.log
+            sim-build.log

@@ -26,7 +26,15 @@ struct RootView: View {
 
 struct MainTabs: View {
     @EnvironmentObject var model: AppModel
-    @State private var tab = 0
+    @State private var tab: Int = {
+        switch AppModel.screen {
+        case "photos", "months", "select", "viewer", "info": return 1
+        case "worlds": return 2
+        case "people": return 3
+        case "albums": return 4
+        default: return 0
+        }
+    }()
 
     var body: some View {
         TabView(selection: $tab) {

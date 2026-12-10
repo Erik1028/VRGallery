@@ -153,7 +153,29 @@ struct PhotoGrid: View {
                 Task { _ = await model.recycle(ids); selecting = false; picked.removeAll() }
             }
         } message: { Text("On your PC. You can restore from there.") }
-        .task { list.attach(model); if list.items.isEmpty { await list.more(model.api) } }
+        .task {
+            list.attach(model)
+            if list.items.isEmpty { await list.more(model.api) }
+            simulatorScreen()
+        }
+    }
+
+    private static var screenShown = false
+
+    /// For the simulator job's screenshots only (see AppModel.screen).
+    private func simulatorScreen() {
+        guard list.query == .all, !PhotoGrid.screenShown, !list.items.isEmpty else { return }
+        switch AppModel.screen {
+        case "select":
+            PhotoGrid.screenShown = true
+            selecting = true
+            picked = Set(list.items.prefix(3).map(\.id))
+        case "viewer", "info":
+            PhotoGrid.screenShown = true
+            viewer = ViewerStart(id: list.items[0].id, index: 0)
+        default:
+            break
+        }
     }
 
     private var albumID: Int? {
