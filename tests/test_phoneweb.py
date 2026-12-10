@@ -291,3 +291,11 @@ def test_text_travels_gzipped_when_the_phone_takes_it(lib):
     r, body = _get(srv, "/api/photos?f=all", cookie="s3cret-key", headers={"Accept-Encoding": "gzip"})
     assert r.getheader("Content-Encoding") is None, "a small answer is not worth squeezing"
     assert json.loads(body)["total"] == 3
+
+
+def test_the_iphone_app_sends_the_key_as_a_bearer_header(lib):
+    srv, _db, _ids = lib
+    r, body = _get(srv, "/api/info", headers={"Authorization": "Bearer s3cret-key"})
+    assert r.status == 200 and json.loads(body)["photos"] == 3
+    r, _ = _get(srv, "/api/info", headers={"Authorization": "Bearer wrong"})
+    assert r.status == 403

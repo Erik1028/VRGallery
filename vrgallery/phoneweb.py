@@ -113,6 +113,11 @@ class _Handler(BaseHTTPRequestHandler):
             return False
 
     def _cookie_key(self):
+        """The key the phone holds: the browser's cookie, or -- from the iPhone
+        app, which keeps it in its own storage -- an Authorization header."""
+        auth = self.headers.get("Authorization") or ""
+        if auth[:7].lower() == "bearer ":
+            return auth[7:].strip()
         for part in (self.headers.get("Cookie") or "").split(";"):
             name, _, value = part.strip().partition("=")
             if name == COOKIE:
