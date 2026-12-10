@@ -47,6 +47,16 @@ extension View {
         }
     }
 
+    /// The tab bar steps aside while photos are being selected, as in Photos (iOS 16+).
+    @ViewBuilder
+    func hideTabBar(_ hide: Bool) -> some View {
+        if #available(iOS 16.0, *) {
+            self.toolbar(hide ? .hidden : .visible, for: .tabBar)
+        } else {
+            self
+        }
+    }
+
     /// Lists and forms on the app's own ground rather than the system grey (iOS 16+).
     @ViewBuilder
     func clearListBackground() -> some View {

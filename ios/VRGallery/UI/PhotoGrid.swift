@@ -136,6 +136,7 @@ struct PhotoGrid: View {
         .safeAreaInset(edge: .bottom) {
             if selecting { selectionBar.transition(.move(edge: .bottom).combined(with: .opacity)) }
         }
+        .hideTabBar(selecting)
         .fullScreenCover(item: $viewer) { start in
             ViewerView(list: list, start: start.index)
                 .environmentObject(model)
@@ -337,7 +338,9 @@ struct Tile: View {
     }
 }
 
-/// A picture from the PC that fades in once it arrives.
+/// A picture from the PC that fades in once it arrives. It takes exactly the space it is
+/// offered and crops into it: a 512 px thumbnail asking for its own size used to push every
+/// card wider than its column (and the whole Home page off to the left).
 struct RemoteImage: View {
     @EnvironmentObject var model: AppModel
     let url: URL?
@@ -345,15 +348,16 @@ struct RemoteImage: View {
     @State private var image: UIImage?
 
     var body: some View {
-        ZStack {
-            Theme.surface2
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: contentMode)
-                    .transition(.opacity.animation(.easeOut(duration: 0.22)))
+        Theme.surface2
+            .overlay {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: contentMode)
+                        .transition(.opacity.animation(.easeOut(duration: 0.22)))
+                }
             }
-        }
+            .clipped()
         .task(id: url) {
             guard let url, let api = model.api else { return }
             if let hit = ImagePipeline.shared.cached(url) { image = hit; return }
