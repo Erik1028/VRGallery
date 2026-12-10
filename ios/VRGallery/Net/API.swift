@@ -45,7 +45,7 @@ struct PCLink: Equatable, Codable {
     static func forget() { UserDefaults.standard.removeObject(forKey: store) }
 }
 
-enum APIError: Error, LocalizedError {
+enum APIError: Error, LocalizedError, Equatable {
     case unreachable          // no answer: the PC is off, VR Gallery is closed, another network
     case refused              // the key is old: scan the code again
     case server(String)       // the PC said no, with a reason
@@ -105,7 +105,7 @@ struct API {
         return data
     }
 
-    func get<T: Decodable>(_ path: String, _ query: [URLQueryItem] = [], as: T.Type = T.self) async throws -> T {
+    func get<T: Decodable>(_ path: String, _ query: [URLQueryItem] = []) async throws -> T {
         let d = try await data(url(path, query))
         do { return try JSONDecoder().decode(T.self, from: d) } catch { throw APIError.bad }
     }

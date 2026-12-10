@@ -228,7 +228,7 @@ struct CardsScreen<Item: Identifiable, Dest: View>: View {
 
 struct WorldsView: View {
     var body: some View {
-        CardsScreen(title: "Worlds", load: { try await $0.worlds() }, name: { $0.name },
+        CardsScreen<World, PhotoListScreen>(title: "Worlds", load: { try await $0.worlds() }, name: { $0.name },
                     card: { w in CoverCard(cover: w.cover, title: w.name, sub: Words.count(w.n, "photo") + " · " + Words.ago(w.last)) },
                     destination: { w in PhotoListScreen(.world(w.id, w.name), cover: w.cover) },
                     emptyText: "No worlds yet")
@@ -237,7 +237,7 @@ struct WorldsView: View {
 
 struct PeopleView: View {
     var body: some View {
-        CardsScreen(title: "People", note: "Who was in the instance with you when the photo was taken.",
+        CardsScreen<Person, PhotoListScreen>(title: "People", note: "Who was in the instance with you when the photo was taken.",
                     load: { try await $0.people() }, name: { $0.name },
                     card: { p in CoverCard(cover: p.cover, title: p.name, sub: Words.count(p.n, "photo"), round: true) },
                     destination: { p in PhotoListScreen(.person(p.name), cover: p.cover) },
@@ -250,7 +250,7 @@ struct AlbumsView: View {
     @State private var stamp = 0
 
     var body: some View {
-        CardsScreen(title: "Albums", load: { try await $0.albums() }, name: { $0.name },
+        CardsScreen<Album, PhotoListScreen>(title: "Albums", load: { try await $0.albums() }, name: { $0.name },
                     card: { a in CoverCard(cover: a.cover, title: a.name, sub: Words.count(a.n, "photo")) },
                     destination: { a in PhotoListScreen(.album(a.id, a.name), cover: a.cover) },
                     emptyText: "No albums yet. Make them on the PC, or with Add to Album here.")

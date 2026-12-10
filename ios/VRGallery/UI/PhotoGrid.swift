@@ -156,6 +156,11 @@ struct PhotoGrid: View {
         .task { list.attach(model); if list.items.isEmpty { await list.more(model.api) } }
     }
 
+    private var albumID: Int? {
+        if case .album(let id, _) = list.query { return id }
+        return nil
+    }
+
     private var recycleTitle: String {
         let n = confirmRecycle?.count ?? 0
         return n == 1 ? "Move this photo to the Recycle Bin?" : "Move \(n) photos to the Recycle Bin?"
@@ -188,7 +193,7 @@ struct PhotoGrid: View {
                 Label(item.f ? "Remove from Favorites" : "Favorite", systemImage: item.f ? "heart.slash" : "heart")
             }
             Button { albumFor = [item.id] } label: { Label("Add to Album", systemImage: "rectangle.stack.badge.plus") }
-            if case .album(let aid, _) = list.query {
+            if let aid = albumID {
                 Button { Task { _ = await model.removeFromAlbum([item.id], album: aid) } } label: {
                     Label("Remove from this Album", systemImage: "rectangle.stack.badge.minus")
                 }

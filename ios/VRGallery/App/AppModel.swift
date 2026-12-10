@@ -74,9 +74,10 @@ final class AppModel: ObservableObject {
     /// An error from any screen: a refused key sends the phone back to pairing.
     func handle(_ error: Error) {
         if error is CancellationError { return }
-        if case APIError.refused = error { status = .refused; return }
-        if case APIError.unreachable = error { status = .unreachable }
-        say((error as? APIError)?.errorDescription ?? error.localizedDescription)
+        let e = error as? APIError
+        if e == .refused { status = .refused; return }
+        if e == .unreachable { status = .unreachable }
+        say(e?.errorDescription ?? error.localizedDescription)
     }
 
     func say(_ text: String) {
