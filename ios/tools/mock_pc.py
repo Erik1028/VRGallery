@@ -103,8 +103,9 @@ def visible():
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
-    def log_message(self, *_a):
-        pass
+    def log_message(self, fmt, *args):
+        # one line per request, so the job's log shows what the app asked for
+        print(self.command, self.path.split("?")[0], args[1] if len(args) > 1 else "", flush=True)
 
     def send(self, code, body, ctype="application/json"):
         if isinstance(body, (dict, list)):
