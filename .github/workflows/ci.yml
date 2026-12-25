@@ -20,7 +20,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest
       - name: Tests
-        run: python -m pytest tests -q
+        run: python tools/run_tests.py
       - name: Import check
         # every module must import cleanly, headless, on a machine that has no
         # VRChat and no library

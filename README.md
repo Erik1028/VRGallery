@@ -3,7 +3,7 @@
 A gallery that knows **which world** each photo was taken in and **who was there** —
 because it reads the same logs VRChat throws away.
 
-**[⬇ Download the installer](https://github.com/Erik1028/VRGallery/releases/latest)**
+**[⬇ Download VRGallerySetup.exe](https://github.com/Erik1028/VRGallery/releases/latest/download/VRGallerySetup.exe)**
 · Windows 10/11, no Python needed · [Website](https://erik1028.github.io/VRGallery/)
 
 ![The photo timeline](docs/01-photos.jpg)
@@ -187,13 +187,16 @@ py -3.12 -m venv .venv
 .venv\Scripts\python.exe run.py
 ```
 
-Run the tests with `.venv\Scripts\python.exe -m pytest tests -q`. They cover the log
+Run the tests with `.venv\Scripts\python.exe tools\run_tests.py` (each file in its own
+process, four at a time). They cover the log
 parser, moment detection, the database migration, and every path that can move a file —
 plus a headless smoke test that builds every page, and the demo builder's anonymising.
 
-Build the app and the shareable installer with `build.ps1` and `make_installer.ps1`;
-pushing a `v*` tag does the same on GitHub Actions and attaches the installer to the
-release.
+Build the app with `build.ps1`, then `make_installer.ps1` makes `dist\VRGallerySetup.exe`,
+the one-file installer (`installer\Setup.cs`, compiled with the C# compiler inside
+Windows), and `VRGallery-Setup.zip`, the same app as a folder. `tools\test_setup.ps1`
+installs, updates and uninstalls it in a throw-away folder. Pushing a `v*` tag does all
+of this on GitHub Actions and attaches both to the release.
 
 Flags: `--tray` (start hidden), `--index` (headless index), `--no-index` (show the
 library exactly as it is), `--data-dir DIR` (use a different library),

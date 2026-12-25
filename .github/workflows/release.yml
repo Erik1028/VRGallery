@@ -32,7 +32,7 @@ jobs:
 
       - name: Tests
         # a release that cannot pass its own tests should not exist
-        run: python -m pytest tests -q
+        run: python tools/run_tests.py
 
       - name: Build the app
         run: |
@@ -43,14 +43,18 @@ jobs:
             run.py
 
       - name: Package the installer
+        # VRGallerySetup.exe (one file) and VRGallery-Setup.zip (the app as a folder)
+        shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force stage | Out-Null
-          Copy-Item dist/VRGallery stage/VRGallery -Recurse
-          Copy-Item "installer/Install VR Gallery.cmd" stage/
-          Copy-Item "installer/README.txt" stage/
-          Copy-Item "installer/Uninstall VR Gallery.cmd" stage/VRGallery/
-          Compress-Archive -Path stage/* -DestinationPath VRGallery-Setup.zip -CompressionLevel Optimal
-          (Get-FileHash VRGallery-Setup.zip -Algorithm SHA256).Hash.ToLower() | Out-File sha256.txt -Encoding ascii
+          powershell -NoProfile -ExecutionPolicy Bypass -File make_installer.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem dist/VRGallerySetup.exe, dist/VRGallery-Setup.zip | ForEach-Object {
+            "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          } | Out-File dist/sha256.txt -Encoding ascii
+
+      - name: Try the installer
+        # install, start, update, fail halfway, uninstall -- in a throw-away folder
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/test_setup.ps1
 
       - name: Attach to the release
         uses: softprops/action-gh-release@v2
@@ -59,6 +63,7 @@ jobs:
           # a -rc tag must never become /releases/latest for older clients
           prerelease: ${{ contains(github.event.inputs.tag || github.ref_name, '-') }}
           files: |
-            VRGallery-Setup.zip
-            sha256.txt
+            dist/VRGallerySetup.exe
+            dist/VRGallery-Setup.zip
+            dist/sha256.txt
           fail_on_unmatched_files: true
