@@ -54,7 +54,7 @@ jobs:
 
       - name: Try the installer
         # install, start, update, fail halfway, uninstall -- in a throw-away folder
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/test_setup.ps1
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/test_setup.ps1 -Full
 
       - name: Attach to the release
         uses: softprops/action-gh-release@v2

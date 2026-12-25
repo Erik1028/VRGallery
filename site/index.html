@@ -9,7 +9,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Erik1028">
 <meta property="og:url" content="https://erik1028.github.io/VRGallery/">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "VR Gallery", "url": "https://erik1028.github.io/VRGallery/", "description": "A VRChat photo album for Windows that knows which world each photo was taken in and who was there, from VRChat's own logs and VRCX metadata. It opens on a Home page about your last evening in VRChat, shows where you are in the title bar, and can dress itself as Windows 95.", "image": "https://erik1028.github.io/VRGallery/og.jpg", "screenshot": "https://erik1028.github.io/VRGallery/img/home.webp", "softwareVersion": "2.16.2", "fileSize": "58 MB", "operatingSystem": "Windows 10, Windows 11", "applicationCategory": "MultimediaApplication", "downloadUrl": "https://github.com/Erik1028/VRGallery/releases/latest/download/VRGallery-Setup.zip", "isAccessibleForFree": true, "inLanguage": "en", "license": "https://opensource.org/licenses/MIT", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "author": {"@type": "Person", "name": "Erik1028", "url": "https://github.com/Erik1028"}, "sameAs": ["https://github.com/Erik1028/VRGallery"]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "VR Gallery", "url": "https://erik1028.github.io/VRGallery/", "description": "A VRChat photo album for Windows that knows which world each photo was taken in and who was there, from VRChat's own logs and VRCX metadata. It opens on a Home page about your last evening in VRChat, shows where you are in the title bar, and can dress itself as Windows 95.", "image": "https://erik1028.github.io/VRGallery/og.jpg", "screenshot": "https://erik1028.github.io/VRGallery/img/home.webp", "softwareVersion": "2.16.2", "fileSize": "58 MB", "operatingSystem": "Windows 10, Windows 11", "applicationCategory": "MultimediaApplication", "downloadUrl": "https://github.com/Erik1028/VRGallery/releases/latest/download/VRGallerySetup.exe", "isAccessibleForFree": true, "inLanguage": "en", "license": "https://opensource.org/licenses/MIT", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "author": {"@type": "Person", "name": "Erik1028", "url": "https://github.com/Erik1028"}, "sameAs": ["https://github.com/Erik1028/VRGallery"]}</script>
 <meta property="og:title" content="VR Gallery">
 <meta property="og:description" content="A VRChat photo album that knows which world each photo was taken in and who was there.">
 <meta property="og:image" content="https://erik1028.github.io/VRGallery/og.jpg">
@@ -33,7 +33,7 @@
 <h1>VR Gallery</h1>
 <p>A VRChat photo album that knows which world each photo was taken in and who was there, from the logs VRChat throws away.</p>
 <div class="get">
-<a class="btn" href="https://github.com/Erik1028/VRGallery/releases/latest/download/VRGallery-Setup.zip" data-asset="Setup\.zip$"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M6 10l6 6 6-6M4 21h16"/></svg>Download for Windows</a>
+<a class="btn" href="https://github.com/Erik1028/VRGallery/releases/latest/download/VRGallerySetup.exe" data-asset="GallerySetup\.exe$"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M6 10l6 6 6-6M4 21h16"/></svg>Download for Windows</a>
 <span class="mono" id="ver">v2.16.2 · 16 Oct 2026</span>
 </div>
 </section>
@@ -82,11 +82,11 @@
 <div><h2>Download</h2></div>
 <div>
 <ol>
-<li><a href="https://github.com/Erik1028/VRGallery/releases/latest/download/VRGallery-Setup.zip" data-asset="Setup\.zip$">Download VRGallery-Setup.zip<span class="size"> (58 MB)</span></a> and unzip it.</li>
-<li>Run <code>Install VR Gallery.cmd</code>. It copies the app to your user folder and adds Desktop and Start menu shortcuts. Or skip it and start <code>VRGallery\VRGallery.exe</code> right from the folder.</li>
+<li><a href="https://github.com/Erik1028/VRGallery/releases/latest/download/VRGallerySetup.exe" data-asset="GallerySetup\.exe$">Download VRGallerySetup.exe<span class="size"> (58 MB)</span></a> and run it. Windows may say it does not know the app: More info, then Run anyway.</li>
+<li>Press Install. It goes into your user folder, no administrator needed, with Start menu and Desktop shortcuts. Rather not install? <code>VRGallery-Setup.zip</code> on the <a href="https://github.com/Erik1028/VRGallery/releases/latest">release page</a> is the same app as a folder.</li>
 <li>On first start it lists what it found, your VRChat screenshot folder, VRChat's logs and VRCX, before it scans anything. Press <b>Scan my photos</b>.</li>
 </ol>
-<p class="aside">Windows 10 or 11, 64-bit, no Python needed. Your photos are only read; cleanup moves files to the Recycle Bin, after asking. Nothing leaves your PC unless you share a photo yourself; the app only asks GitHub whether there is a newer version. Leave it in the tray: VRChat keeps only its last few logs, and VR Gallery copies each session before they go. <code>Uninstall VR Gallery.cmd</code> sits next to the installed app.</p>
+<p class="aside">Windows 10 or 11, 64-bit, no Python needed. Your photos are only read; cleanup moves files to the Recycle Bin, after asking. Nothing leaves your PC unless you share a photo yourself; the app only asks GitHub whether there is a newer version. Leave it in the tray: VRChat keeps only its last few logs, and VR Gallery copies each session before they go. To remove it, use Settings &gt; Apps in Windows; your library stays.</p>
 <p class="aside">Found a bug, or have an idea? <a href="https://github.com/Erik1028/VRGallery/issues/new">Tell me on GitHub</a>. To hear about new versions, follow the <a href="https://github.com/Erik1028/VRGallery/releases.atom">releases feed</a> (RSS) or watch the repository's releases on GitHub.</p>
 </div>
 </section>

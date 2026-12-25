@@ -1,7 +1,14 @@
 # Installs, updates, breaks and uninstalls dist\VRGallerySetup.exe in a throw-away folder.
 # Shortcuts and Settings > Apps are left alone (--no-shortcuts --no-register), so the copy
 # you use is not touched. About half a minute.
+#
+# -Full also does one install the way a person gets it, with shortcuts and the line in
+# Settings > Apps. Shortcuts that were there are put back afterwards; it refuses to run
+# where VR Gallery is already registered as installed.
+param([switch]$Full)
 $ErrorActionPreference = "Stop"
+$key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\VRGallery"
+if ($Full -and (Test-Path $key)) { Write-Host "VR Gallery is installed here: run this without -Full"; exit 1 }
 $root = Split-Path $PSScriptRoot
 $setup = Join-Path $root "dist\VRGallerySetup.exe"
 $box = Join-Path ([IO.Path]::GetTempPath()) ("vrg-setup-test-" + $PID)
@@ -66,6 +73,31 @@ try {
     for ($i = 0; $i -lt 60 -and (Test-Path "$dir\Uninstall VR Gallery.exe"); $i++) { Start-Sleep -Milliseconds 250 }
     Check "uninstalls everything it installed" (-not (Test-Path "$dir\VRGallery.exe") -and -not (Test-Path "$dir\_internal") -and -not (Test-Path "$dir\Uninstall VR Gallery.exe"))
     Check "...and keeps the folder, because your file is in it" (Test-Path "$dir\mine.txt")
+
+    if ($Full) {
+        $links = "Desktop", "Programs" | ForEach-Object { Join-Path ([Environment]::GetFolderPath($_)) "VR Gallery.lnk" }
+        $kept = @{}
+        foreach ($l in $links) { if (Test-Path $l) { $kept[$l] = [IO.File]::ReadAllBytes($l) } }
+        $real = Join-Path $box "Real one"
+        try {
+            $code = Run $setup "--quiet --dir `"$real`""
+            $ws = New-Object -ComObject WScript.Shell
+            $to = @($links | Where-Object { Test-Path $_ } | ForEach-Object { $ws.CreateShortcut($_).TargetPath })
+            # short and long spellings of the temp folder are the same place
+            $exe = (Get-Item "$real\VRGallery.exe").FullName
+            Check "full install: both shortcuts open it" ($code -eq 0 -and $to.Count -eq 2 -and -not ($to | Where-Object { (Get-Item $_).FullName -ne $exe }))
+            $k = Get-ItemProperty $key
+            $ver = (Get-Item $setup).VersionInfo.FileVersion -replace "\.0$", ""
+            Check "full install: Settings > Apps has it, version $ver" ($k.DisplayName -eq "VR Gallery" -and $k.DisplayVersion -eq $ver -and $k.EstimatedSize -gt 50000)
+            Check "full install: its uninstall command is a real file" (Test-Path $k.UninstallString.Trim('"'))
+            Run $k.UninstallString.Trim('"') "--quiet" | Out-Null
+            for ($i = 0; $i -lt 60 -and (Test-Path $real); $i++) { Start-Sleep -Milliseconds 250 }
+            Check "full uninstall: folder, shortcuts and the Apps line are gone" (-not (Test-Path $real) -and -not (Test-Path $key) -and -not ($links | Where-Object { Test-Path $_ }))
+        }
+        finally {
+            foreach ($l in $kept.Keys) { [IO.File]::WriteAllBytes($l, $kept[$l]) }
+        }
+    }
 }
 finally {
     Remove-Item $box -Recurse -Force -ErrorAction SilentlyContinue
