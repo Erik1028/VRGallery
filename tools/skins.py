@@ -48,7 +48,7 @@ async def main():
                 seen = {c for _, c in im.crop(box).getcolors(4096) or [(0, None)] * 99}
                 check("the type is not smoothed", seen == {(0, 0, 0), (192, 192, 192)}, f"{len(seen)} colors in the status bar")
                 await page.click("document.querySelector('#mbar button:nth-child(3)')")
-                check("the menu bar opens a menu", await page.js("pop.shown && document.querySelectorAll('#menu button').length") == 7)
+                check("the menu bar opens a menu", await page.js("pop.shown && document.querySelectorAll('#menu button').length") == 8)
                 await picture("2-menu")
                 b = await page.js("(() => { const r = document.querySelector('#mbar button:nth-child(2)').getBoundingClientRect(); return [r.left + 5, r.top + 5]; })()")
                 await page.mouse("Moved", *b)

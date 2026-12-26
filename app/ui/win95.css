@@ -96,6 +96,19 @@ nav em:not(:empty)::after { content: ')'; }
 #busy { flex: 0 1 auto; color: #000; }
 #busy::before { display: none; }
 #version { margin-right: 16px; }
+/* where you are: one line of the status bar */
+#pill, #pill:hover { display: block !important; flex: 0 1 auto; min-width: 0; max-width: 46%; align-self: stretch; height: auto; padding: 0 6px; border: 0; border-radius: 0; background: none; box-shadow: var(--thin); overflow: hidden; }
+[data-mode] #pill[hidden] { display: none !important; }
+[data-mode="photos"] #pill small span { display: inline; }
+#pill > i { display: none; }
+#pill > span { display: flex; gap: 4px; line-height: inherit; }
+#pill b { order: 1; font-size: inherit; font-weight: 400; }
+#pill small { display: contents; font-size: inherit; color: #000; }
+#pill em, #pill.live em { order: 0; margin: 0; flex: none; font-size: inherit; font-weight: 700; letter-spacing: 0; text-transform: none; color: #000; }
+#pill em::after { content: ":"; }
+#pill.live em { color: #008000; }
+#pill small span { order: 2; flex: none; }
+#pill small span::before { content: "· "; }
 
 /* ---- what stands in the middle */
 #chips { grid-area: 4 / 2 / 5 / 3; padding: 0 0 4px; gap: 4px; }
@@ -210,7 +223,7 @@ dialog .row { flex-direction: row-reverse; justify-content: center; gap: 6px; ma
 .card:hover .txt b, .card:focus-visible .txt b { background: var(--navy); color: #fff; }
 .card:focus-visible { outline: 0; }
 .txt span { color: #808080; }
-.deck.small .txt span { color: #404040; }
+.deck.small .txt span, .deck.months .txt span { color: #404040; }
 .sit { gap: 14px; margin-top: 10px !important; }
 .sit small { font-weight: 700; color: #000; }
 .sit.live small { color: #008000; }

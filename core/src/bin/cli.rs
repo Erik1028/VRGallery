@@ -94,7 +94,7 @@ fn main() {
             let people: Vec<_> = g.people().iter().take(25).filter_map(|c| g.person(&c.name)).collect();
             let years: Vec<_> = [""].into_iter().map(str::to_owned).chain(g.stats("").years).map(|y| g.stats(&y)).collect();
             let all = serde_json::json!({"worlds": g.worlds(), "people": g.people(), "avatars": g.avatars(), "moments": g.moments(), "visits": g.visits(),
-                "best": g.stats("").years.iter().map(|y| g.best_of(y, 9)).collect::<Vec<_>>(), "stats": years, "persons": people, "clean": clean, "home": g.home(more.first().map_or("", String::as_str), |_| false)});
+                "best": g.stats("").years.iter().map(|y| g.best_of(y, 9)).collect::<Vec<_>>(), "stats": years, "years": g.years(), "persons": people, "clean": clean, "home": g.home(more.first().map_or("", String::as_str), |_| false)});
             println!("{all}");
         }
         _ => eprintln!("queries, thumbs, scan, meta, sigs, pages or index"),

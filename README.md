@@ -18,7 +18,15 @@ because it reads the same logs VRChat throws away.
 Below it this day in earlier years, where you have been lately, and the people you photograph most. While
 VRChat runs the card becomes *Right now*. A button takes you to a random day.
 
-**Months, days, or all of it.** The rail on the right jumps through the years, Ctrl+wheel changes the size of
+**Where you are, on every page.** A small panel at the top says which world you are in, for how long and with how
+many photos so far; afterwards, where you were last. A click on it opens Home.
+
+**Years, months, days, or all of it.** Years shows each month by its best photo: a favorite, else the one with the
+most stars, else the newest.
+
+![A year, with each month by its best photo](docs/years.jpg)
+
+In the other three the rail on the right jumps through the years, and Ctrl+wheel changes the size of
 the photos. By the day, shots taken seconds apart fold into one tile with their number on it. The row of
 filters narrows any view down by date, kind of instance, stars, photos or videos.
 

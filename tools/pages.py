@@ -76,6 +76,13 @@ try:
                {h: c for h, c in enumerate(b["hours"]) if c}, sorted((c, n) for n, c in b["instances"]), sorted((c, n) for n, c in b["regions"])))
     from vrgallery import yearreview
     check("the best of each year", [[r["id"] for r in yearreview._pick_variety(db.year_best_candidates(y), 9)] for y in map(int, us["stats"][0]["years"])], us["best"])
+    # the month the year's own photo is from shows its second best here
+    covers = {p["key"]: p["cover"] for y in us["years"] for p in [y] + y["months"]}
+    for level in ("year", "month"):
+        rows = db.period_summary(level)
+        mine = [p for y in us["years"] for p in ([y] if level == "year" else y["months"])]
+        check(f"every {level}", [(r["k"], r["c"], r["b"]) for r in rows], [(p["key"], p["count"], p["bytes"]) for p in mine])
+        check(f"and its best photo ({level})", [r["cover_id"] for r in rows if level == "year" or r["cover_id"] != covers[r["k"][:4]]], [p["cover"] for p, r in zip(mine, rows) if level == "year" or r["cover_id"] != covers[r["k"][:4]]])
     f = db.storage_forecast()
     check("bytes per month and in PNGs", ([tuple(m) for m in f["months"]], (f["png_count"], f["png_bytes"])), ([(m[0], m[2], m[1]) for m in us["stats"][0]["months"]], tuple(us["stats"][0]["png"])))
 

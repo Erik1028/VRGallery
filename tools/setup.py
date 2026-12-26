@@ -1,7 +1,7 @@
 """Installs, updates, breaks and uninstalls in a throwaway folder: python setup.py <VRGallerySetup.exe> [<an older VRGallerySetup.exe>]
 
 Shortcuts and Settings > Apps are left alone (--no-shortcuts --no-register), so the copy you use is not touched. With an
-older installer (2.24.0, the last one in Python) it also updates over that. Windows open on a desktop of their own.
+older installer (2.24.0, the last one in Python, or a later one) it also updates over that. Windows open on a desktop of their own.
 
 --full also does one install the way a person gets it, with shortcuts and the line in Settings > Apps, and refuses where
 VR Gallery is already installed or has a shortcut: for a PC of its own, as GitHub's are.
@@ -102,7 +102,7 @@ def main():
         check("uninstalls what it installed, and keeps your file", until(lambda: names() == ["mine.txt"]), str(names()))
 
         if OLD:
-            check("2.24.0 in the same place", run(OLD, *QUIET, "--dir", d) == 0 and here("_internal", "base_library.zip"))
+            check("the older one in the same place", run(OLD, *QUIET, "--dir", d) == 0 and here(APP) and here("_internal", "base_library.zip") == (os.path.getsize(OLD) > 30e6))     # only the Python one has parts
             check("the update takes its place, parts and all", run(SETUP, *QUIET, "--dir", d) == 0 and names() == [UN, APP, "mine.txt"], str(names()))
             run(os.path.join(d, UN), *QUIET)
             until(lambda: names() == ["mine.txt"])

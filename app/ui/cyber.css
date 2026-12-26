@@ -54,6 +54,14 @@ h1 { font: 700 27px/1.2 var(--big); letter-spacing: .4px; }
 .seg { border-radius: 4px 0 9px 0; }
 .seg button { border-radius: 2px 0 6px 0; font-size: 13.5px; }
 .search { border-radius: 4px 0 9px 0; background: var(--surface2); }
+#pill { max-width: 410px; border-radius: 4px 0 11px 0; border-color: var(--line2); }
+#pill > i { border-radius: 2px 0 8px 0; }
+#pill b { font: 700 16px/1.15 var(--big); letter-spacing: .3px; }
+#pill small, #pill em { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0; }
+#pill em { color: var(--a); }
+#pill.live > i { background: var(--a); color: var(--on); }
+#pill.live > i::after { background: var(--a); }
+#pill.live em { color: var(--a); }
 .win #w-close:hover { background: var(--red); color: var(--on); }
 .chip { border-radius: 3px 0 8px 0; font-size: 13.5px; }
 .chip:hover { border-color: var(--a); color: var(--a); }

@@ -57,6 +57,8 @@ def library():
     c.execute("UPDATE photos SET instance_type='friends+' WHERE day='2026-08-01'")
     c.execute("UPDATE photos SET instance_type='public' WHERE day<>'2026-08-01'")
     c.execute("UPDATE photos SET rating=4 WHERE id IN (1, 2, 9)")
+    for start, end, world in (("2026-08-02T11:50:00", "2026-08-02T12:20:00", "The Test World"), ("2026-08-02T12:20:00", "2026-08-02T14:05:00", "Somewhere Else")):
+        c.execute("INSERT INTO sessions (log_file, start_at, end_at, world_id, world_name, instance_type) VALUES ('output_log_test.txt', ?, ?, ?, ?, 'friends+')", (start, end, "wrld_" + world[:4], world))
     c.commit(), c.close()
     with open(os.path.join(LIB, "config.json"), "w", encoding="utf-8") as f:
         json.dump({"folders": [PICS], "self_names": ["Me"], "onboarded": True}, f)
@@ -182,6 +184,59 @@ async def main():
         await count(0)
         await page.click("$('narrow')")
         check("closing the row takes the filters with it", await count(14) is not None and await page.js("filter.date_from === '2026-07-01' && $('narrows').hidden"))
+
+        # the years: a page of cards, each month by its best photo
+        names = "[...document.querySelectorAll('#levels button')].map(b => b.textContent + (b.classList.contains('on') ? '*' : '')).join()"
+        await page.js("go({}, true)")
+        await count(n)
+        await page.click("document.querySelector('#levels button')")
+        check("Years is a page of its own, and still Photos", await page.until("pages.now?.kind === 'years' && document.querySelectorAll('.deck.months .card').length === 3") is not None
+              and await page.js(names) == "Years*,Months,Days,All" and await page.js("document.querySelector('#nav button.on span').textContent") == "Photos", await page.js(names))
+        cards = await page.js("[...document.querySelectorAll('.deck.months .card')].map(c => [c.querySelector('b').textContent, c.querySelector('.txt span').textContent, +c.querySelector('img').src.split('/t/')[1].split('?')[0]])")
+        check("the best photo of each, and none twice", cards == [["All of 2026", f"{n} photos", 9], ["August", "16 photos", 2], ["July", "14 photos", 30]], str(cards))
+        await page.until("[...document.querySelectorAll('.deck.months img')].every(i => i.classList.contains('in'))")
+        await page.picture("7-years")
+        await page.key("a", ctrl=True)
+        await page.key("Delete")
+        check("nothing unseen can be chosen or deleted there", await page.js("!grid.sel.size && !document.querySelector('dialog[open]')"))
+        await page.click("document.querySelectorAll('.deck.months .card')[2]")
+        check("a month opens by the day", await count(14) is not None and await page.js("grid.level") == "days" and await page.js("$('said').textContent.startsWith('July 2026')"))
+        await page.click("document.querySelectorAll('#levels button')[3]")
+        check("which can be changed for it alone", await page.until("grid.level === 'all'") is not None and await page.js("localStorage.years") == "1" and await page.js(names) == "Years,Months,Days,All*")
+        await page.key("Escape")
+        check("and the way back is to the years", await page.until("pages.now?.kind === 'years'") is not None)
+        await page.click("document.querySelector('.deck.months .card')")
+        check("a year opens by the month", await count(n) is not None and await page.js("grid.level") == "months")
+        await page.js("side('stats')")
+        await page.until("pages.now?.kind === 'stats'")
+        await page.click("document.querySelectorAll('#nav button')[1]")
+        check("Photos comes back as it was left", await page.until("pages.now?.kind === 'years'") is not None)
+        await page.js("location.reload()")
+        await asyncio.sleep(.5)
+        check("also after a start", await page.until("typeof pages === 'object' && pages.now?.kind === 'years' && document.querySelectorAll('.deck.months .card').length === 3") is not None)
+        await page.click("document.querySelectorAll('#levels button')[2]")
+        check("Days leads out of them", await count(n) is not None and await page.js(names) == "Years,Months,Days*,All" and not await page.js("localStorage.years"))
+
+        # where you were, on every page
+        said = "['em', 'b', 'small span'].map(q => document.querySelector('#pill ' + q).textContent)"
+        await page.until("!$('pill').hidden")
+        words = await page.js(said)
+        check("where you were last, and for how long", words[:2] == ["Last in VRChat", "Somewhere Else"] and words[2].endswith("2h 15m in-world · 10 photos"), str(words))
+        check("the same as on Home", await page.js("side('home').then(() => document.querySelector('.sit h3').textContent)") == "Somewhere Else")
+        await page.js("side('stats')")
+        await page.until("pages.now?.kind === 'stats'")
+        await page.click("$('pill')")
+        check("a click on it opens Home", await page.until("pages.now?.kind === 'home'") is not None)
+        fits = []
+        for skin in ("modern", "cyber"):
+            await page.js(f"skins.wear('{skin}'); go({{}}, true)")
+            for w in (840, 1000, 1240, 1241, 1280, 1600):
+                await page.call("Emulation.setDeviceMetricsOverride", width=w, height=700, deviceScaleFactor=1, mobile=False)
+                await asyncio.sleep(.1)
+                fits.append(await page.js("$('w-close').getBoundingClientRect().right <= innerWidth && $('title').scrollWidth <= $('title').clientWidth && document.querySelector('.search').offsetWidth >= 60"))
+        await page.call("Emulation.clearDeviceMetricsOverride")
+        await page.js("skins.wear('modern')")
+        check("the head of the window holds it all, however wide", all(fits), str(fits) if not all(fits) else "")
 
         # any day
         await page.js("side('home')")

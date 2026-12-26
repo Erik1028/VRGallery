@@ -91,6 +91,18 @@ pub struct Memory {
     pub cover: i64,
 }
 
+/// A year or a month on the Years page, by its best photo.
+#[derive(Debug, Serialize)]
+pub struct Period {
+    /// "2026" or "2026-10"
+    pub key: String,
+    pub count: usize,
+    pub bytes: u64,
+    pub cover: i64,
+    /// A year's, the latest first.
+    pub months: Vec<Period>,
+}
+
 /// Someone who was in many photos over a while, and in none lately.
 #[derive(Debug, Serialize)]
 pub struct Drifted {
@@ -441,6 +453,30 @@ impl<'a> Pages<'a> {
             }
         }
         picked
+    }
+
+    /// Every year and its months, the latest first, each with its best photo: a favorite, else the one
+    /// with the most stars, else the newest. db.period_summary. The month the year's own photo is from
+    /// shows its second best, so that no photo is there twice.
+    pub fn years(&self) -> Vec<Period> {
+        let mut by_month: BTreeMap<&str, Vec<&Photo>> = BTreeMap::new();
+        for p in self.lib.visible().filter(|p| !p.video && p.day.len() == 10) {
+            by_month.entry(&p.day[..7]).or_default().push(p);
+        }
+        let period = |key: &str, l: &[&Photo], not: i64| {
+            let best = |l: &mut dyn Iterator<Item = &&Photo>| l.max_by_key(|p| (p.favorite, p.rating, p.taken.clone(), p.id)).map(|p| p.id);
+            let cover = best(&mut l.iter().filter(|p| p.id != not)).or_else(|| best(&mut l.iter())).unwrap_or(0);
+            Period { key: key.to_owned(), count: l.len(), bytes: l.iter().map(|p| p.size).sum(), cover, months: vec![] }
+        };
+        let mut by_year: BTreeMap<&str, Vec<&Photo>> = BTreeMap::new();
+        for (month, l) in &by_month {
+            by_year.entry(&month[..4]).or_default().extend(l);
+        }
+        by_year.iter().rev().map(|(key, l)| {
+            let mut year = period(key, l, 0);
+            year.months = by_month.iter().rev().filter(|(m, _)| m.starts_with(key)).map(|(m, l)| period(m, l, year.cover)).collect();
+            year
+        }).collect()
     }
 
     /// Days with enough on them to be worth going back to.

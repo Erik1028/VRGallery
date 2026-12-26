@@ -84,6 +84,9 @@ const skins = {
     // in the tree Settings is the last leaf, not a thing apart
     const more = document.getElementById('more');
     if (old) document.getElementById('lists').append(more); else document.getElementById('foot').before(more);
+    // where you are is a field of the status bar there
+    const pill = document.getElementById('pill');
+    if (old) document.getElementById('version').before(pill); else document.querySelector('header .win').before(pill);
     this.size();
     if (typeof grid === 'object') { grid.resize(); rail.build(); }
   },
@@ -168,9 +171,9 @@ const skins = {
         { text: 'Find', key: 'Ctrl+F', act: () => $('search').select() }];
     },
     View: () => {
-      const photos = !pages.now && !filter.clean, up = localStorage.sort === 'asc';
+      const photos = !pages.now && !filter.clean, years = pages.now?.kind === 'years', up = localStorage.sort === 'asc';
       return [
-        ...LEVELS.map(([l, text]) => ({ text, on: grid.level === l, off: !photos, act: () => level(l) })), null,
+        ...LEVELS.map(([l, text]) => ({ text, on: levelNow() === l, off: !photos && !years, act: () => level(l) })), null,
         { text: 'Newest first', on: !up, off: !photos, act: () => up && $('sort').click() },
         { text: 'Oldest first', on: up, off: !photos, act: () => up || $('sort').click() }, null,
         { text: 'Narrow down', on: narrow.on, off: $('narrow').hidden, act: () => $('narrow').click() },

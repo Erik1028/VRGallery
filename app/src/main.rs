@@ -291,6 +291,25 @@ fn version(p: &Photo) -> u32 {
     (p.mtime as u64 ^ p.size) as u32
 }
 
+/// Whether a session is the one going on: VRChat runs, and its newest log is the one it came from.
+fn being_written(g: &Gallery) -> impl Fn(&str) -> bool {
+    let newest = log::find(&g.logs).pop().and_then(|f| Some(f.file_name()?.to_string_lossy().into_owned()));
+    let open = shell::game_open();
+    move |file| open && newest.as_deref() == Some(file)
+}
+
+/// Where you are in VRChat or last were, for the head of every page: what the card on Home says, in short.
+#[tauri::command(async)]
+fn whereabouts(g: State<Gallery>) -> Value {
+    let lib = g.lib();
+    let me = me(&g, &lib);
+    let sitting = Pages::new(&lib, &me).sitting(&write::now(), being_written(&g));
+    json!(sitting.map(|s| json!({
+        "file": s.file, "start": s.start, "end": s.end, "minutes": s.minutes, "instance": s.instance, "photos": s.ids.len(),
+        "world": if s.file.is_empty() { s.worlds.first().map(|w| w.1.clone()).unwrap_or_default() } else { s.world },
+    })))
+}
+
 /// What one page shows, and the version of every photo on it (part of a thumbnail's address).
 #[tauri::command(async)]
 fn page(g: State<Gallery>, kind: String, arg: String) -> Value {
@@ -316,6 +335,11 @@ fn page(g: State<Gallery>, kind: String, arg: String) -> Value {
             on.extend(l.iter().flat_map(|m| &m.ids));
             json!(l)
         }
+        "years" => {
+            let l = p.years();
+            on.extend(l.iter().flat_map(|y| y.months.iter().chain([y])).map(|p| p.cover));
+            json!(l)
+        }
         "stats" => json!(p.stats(&arg)),
         "person" => {
             let x = p.person(&arg);
@@ -323,9 +347,7 @@ fn page(g: State<Gallery>, kind: String, arg: String) -> Value {
             json!(x)
         }
         "home" => {
-            let newest = log::find(&g.logs).pop().and_then(|f| Some(f.file_name()?.to_string_lossy().into_owned()));
-            let open = shell::game_open();
-            let h = p.home(&write::now(), |file| open && newest.as_deref() == Some(file));
+            let h = p.home(&write::now(), being_written(&g));
             on.extend(h.lately.iter().map(|c| c.cover).chain(h.memories.iter().map(|m| m.cover)));
             on.extend(h.sitting.iter().flat_map(|s| &s.ids));
             json!(h)
@@ -500,7 +522,7 @@ fn main() {
             pool.run(move || responder.respond(serve::answer(&app.state::<Gallery>(), &request)));
         })
         .invoke_handler(tauri::generate_handler![
-            boot, query, random_day, page, cleanup, photo, reveal, open_world, bench_done, edit::about, edit::favorite, edit::rate, edit::album_new, edit::album_add,
+            boot, query, random_day, page, whereabouts, cleanup, photo, reveal, open_world, bench_done, edit::about, edit::favorite, edit::rate, edit::album_new, edit::album_add,
             edit::album_remove, edit::album_rename, edit::album_delete, edit::recycle, edit::restore, edit::open_bin, edit::drag, edit::copy,
             edit::who, edit::tag, edit::untag, edit::convert, setup::settings, setup::welcome, setup::set, updates::check_updates, updates::open_release, setup::new_key, setup::pick_folder, setup::open_folder, pixels::pixel_font,
             share::show_export, share::card, share::sheet, share::poster, share::discord, share::wallpaper, share::frame, share::sidecars,

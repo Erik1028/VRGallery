@@ -45,7 +45,7 @@ Checks, all on a COPY of a library, never on the real one:
 - `tools/copying.py`: the backup, the iPod and the headset, with folders for the drives and a little adb
   server for the headset
 - `tools/fresh.py`: the first start, the news of a newer version (from a GitHub of its own), closing on the installer's word
-- `tools/narrow.py`: runs of shots folded into one tile, the filters, a random day
+- `tools/narrow.py`: runs of shots folded into one tile, the filters, the years, where you are, a random day
 - `tools/setup.py`: installing, updating (over 2.24.0 too), a failed update, uninstalling, in a throwaway folder;
   `--full` with shortcuts and registry, only for a PC without VR Gallery
 - `tools/skins.py`: the other looks, page by page, with pictures to look at

@@ -13,7 +13,7 @@ const pages = {
   el: document.getElementById('page'),
   now: null,            // {kind, arg}
   sort: { worlds: 'most', people: 'most', avatars: 'most' },
-  names: { home: 'Home', worlds: 'Worlds', people: 'People', avatars: 'Avatars', moments: 'Moments', sessions: 'Sessions', stats: 'Statistics', settings: 'Settings', welcome: 'Welcome' },
+  names: { home: 'Home', worlds: 'Worlds', people: 'People', avatars: 'Avatars', moments: 'Moments', years: 'Photos', sessions: 'Sessions', stats: 'Statistics', settings: 'Settings', welcome: 'Welcome' },
 
   async open(kind, arg = '', top = 0, text = '') {
     this.now = { kind, arg };
@@ -199,6 +199,17 @@ const pages = {
     box.append(text);
     if (s.ids.length) box.append(this.strip([...s.ids].reverse(), live ? 'This sitting' : this.evening(s), 6));
     return box;
+  },
+
+  /* ---- years: every month by its best photo */
+  years(l) {
+    if (!l.length) return [this.none('No photos yet', 'Take one in VRChat and it shows up by itself.')];
+    return l.map(y => {
+      const deck = make('div', 'deck months');
+      deck.append(this.tile(y.cover, `All of ${y.key}`, many(y.count), () => go({ date_from: `${y.key}-01-01`, date_to: `${y.key}-12-31`, label: y.key, card: 'months' })),
+        ...y.months.map(m => this.tile(m.cover, MONTHS[m.key.slice(5) - 1], many(m.count), () => go({ date_from: `${m.key}-01`, date_to: `${m.key}-31`, label: monthLabel(m.key), card: 'days' }))));
+      return this.section(y.key, `${many(y.count)} · ${humanSize(y.bytes)}`, deck);
+    });
   },
 
   /* ---- moments and sessions: a line of photos each */

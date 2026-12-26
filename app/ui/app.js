@@ -35,6 +35,7 @@ async function back() {
 
 /** Look at other photos. `label` is what the chip says; `fresh`: from the sidebar, so there is no way back. */
 function go(f, fresh) {
+  if (fresh && localStorage.years && !Object.keys(f).length) return side('years');
   if (fresh) trail = []; else leave();
   pages.now = null;
   filter = { ...f };
@@ -49,14 +50,14 @@ async function look(f, id) {
   const i = grid.rows.ids.indexOf(id);
   if (i >= 0) { grid.select(i, true); viewer.open(i); }
 }
-function side(kind) { trail = []; pages.open(kind); }
+function side(kind) { trail = []; return pages.open(kind); }
 
 /** What the middle of the window is: photos, a page, or cleanup. */
 function mode(m) {
   document.body.dataset.mode = m;
   $('page').hidden = m !== 'page';
   $('scroll').hidden = $('rail').hidden = m === 'page';
-  $('levels').hidden = m !== 'photos';
+  $('levels').hidden = m !== 'photos' && pages.now?.kind !== 'years';
   $('sort').hidden = m !== 'photos' || !!filter.deleted;
   $('size').hidden = m === 'page';
   $('play').hidden = $('narrow').hidden = m !== 'photos' || !!filter.deleted;
@@ -65,7 +66,7 @@ function mode(m) {
 }
 
 async function load(keep) {
-  const turn = ++asked, { label, ...f } = filter;
+  const turn = ++asked, { label, card, ...f } = filter;
   const rows = f.clean ? cleaning(await invoke('cleanup', { what: f.clean })) : await invoke('query', { filter: { ...f, sort_asc: localStorage.sort === 'asc' } });
   if (turn !== asked) return;
   mode(f.clean ? 'clean' : 'photos');
@@ -77,6 +78,7 @@ async function load(keep) {
   }
   grid.pickOnly = !!filter.deleted;           // the files are in the bin: nothing to open
   $('canvas').classList.toggle('binned', !!filter.deleted);
+  grid.level = card || localStorage.level || 'all';
   grid.show(rows, keep);
   rail.build();
   viewer.moved();
@@ -89,9 +91,11 @@ function head() {
   $('back').hidden = !trail.length;
   const title = page ? pages.title() : a ? a.name : filter.clean ? 'Clean up' : filter.deleted ? 'Recently deleted' : filter.favorites ? 'Favorites' : filter.media === 'video' ? 'Videos' : 'Photos';
   skins.title($('title'), title);
+  $('title').classList.toggle('long', title.length > 12);
   document.body.dataset.page = page ? page.kind : '';
   document.querySelector('.brand b').dataset.on = title;
-  for (const b of document.querySelectorAll('nav button')) b.classList.toggle('on', b.page ? !!page && (page.kind === b.page || (page.kind === 'person' && b.page === 'people')) : main && b.is());
+  for (const b of document.querySelectorAll('nav button')) b.classList.toggle('on', b.page ? !!page && (page.kind === b.page || (page.kind === 'person' && b.page === 'people')) : page ? page.kind === 'years' && b.all : main && b.is());
+  marks();
   const best = ['bursts', 'doubles'].includes(filter.clean);
   $('best').hidden = page || !filter.clean || !grid.rows.ids.length;
   $('best').textContent = best ? 'Keep the best' : 'Select all';
@@ -128,7 +132,7 @@ function nav(box, items) {
     s.textContent = text; n.textContent = number(count);
     b.append(s, n);
     b.is = is;
-    if (typeof f === 'string') b.page = f;
+    if (typeof f === 'string') b.page = f; else b.all = !Object.keys(f).length;
     b.onclick = () => b.page ? side(f) : go(f, true);
     if (menu) b.oncontextmenu = e => menu(e.clientX, e.clientY);
     return b;
@@ -147,7 +151,7 @@ async function called(where) {
   if (where === 'discord') act.discord(await invoke('photo', { id: info.latest }));
 }
 
-let first = '';
+let first = '', started = false;
 async function refresh(keep) {
   info = await invoke('boot');
   first ||= info.go;
@@ -174,6 +178,7 @@ async function refresh(keep) {
   $('version').textContent = `VR Gallery ${info.version}`;
   $('news').textContent = `${info.update} is out`; $('news').hidden = !info.update;
   busy(info.busy); job(info.job);
+  if (info.status === 'ok') pill.look();
   if (!keep) {
     grid.want = +localStorage.size || info.thumb_px;
     $('size').value = grid.want;
@@ -185,6 +190,10 @@ async function refresh(keep) {
     return;
   }
   if (pages.now?.kind === 'welcome') return go({}, true);
+  if (!started && info.status === 'ok') {
+    started = true;
+    if (localStorage.years && !pages.now && !info.bench) return side('years');
+  }
   if (!pages.now) await load(keep);
   else { pages.fill(); head(); }
 }
@@ -279,6 +288,24 @@ function job(j) {
   // when the last backup was
   if (was !== box.hidden && pages.now?.kind === 'settings') pages.fill();
 }
+/** Where you are in VRChat, or last were, on every page. It says what Home's card says, and opens it. */
+const pill = {
+  el: $('pill'),
+  async look() {
+    const s = await invoke('whereabouts');
+    this.el.hidden = !s;
+    if (!s) return;
+    const live = !!s.file, [name, tag, facts] = ['b', 'em', 'small span'].map(q => this.el.querySelector(q));
+    const when = pages.evening(s), time = spell(s.minutes + (live ? Math.max(0, (Date.now() - at(s.end)) / 6e4) : 0));
+    this.el.classList.toggle('live', live);
+    name.textContent = s.world || 'Somewhere in VRChat';
+    tag.textContent = live ? 'In VRChat' : 'Last in VRChat';
+    facts.textContent = [live ? INSTANCES[s.instance] : when, `${time} in-world`, s.photos && many(s.photos)].filter(Boolean).join(' · ');
+    this.el.title = `${live ? 'In VRChat now' : 'Last in VRChat'}: ${name.textContent}\n${facts.textContent}`;
+  },
+};
+pill.el.onclick = () => side('home');
+
 $('job').querySelector('button').onclick = () => invoke('stop_job');
 
 function sortButton() {
@@ -293,12 +320,25 @@ $('play').onclick = () => {
 };
 $('size').oninput = e => { grid.setSize(+e.target.value); rail.build(); localStorage.size = e.target.value; };
 
-const LEVELS = [['months', 'Months'], ['days', 'Days'], ['all', 'All']];
+/** How far out: the years are a page of cards, the rest is the grid. A year or month opened from its card
+    (filter.card) has a level of its own, and Photos comes back as it was left. */
+const LEVELS = [['years', 'Years'], ['months', 'Months'], ['days', 'Days'], ['all', 'All']];
+const levelNow = () => pages.now?.kind === 'years' ? 'years' : grid.level;
+function marks() { for (const b of $('levels').children) b.classList.toggle('on', b.dataset.l === levelNow()); }
 function level(l) {
-  localStorage.level = l;
+  const years = pages.now?.kind === 'years', part = !pages.now && !!Object.keys(filter).length;
+  if (l === 'years') {
+    if (years) return;
+    if (part) return pages.go('years');
+    localStorage.years = '1';
+    return side('years');
+  }
+  if (part && filter.card) filter = { ...filter, card: l }; else localStorage.level = l;
+  if (!part) localStorage.years = '';
   grid.setLevel(l);
+  if (years) return go({}, true);
   rail.build();
-  for (const b of $('levels').children) b.classList.toggle('on', b.dataset.l === l);
+  marks();
 }
 $('levels').replaceChildren(...LEVELS.map(([l, text]) => {
   const b = document.createElement('button');
@@ -394,9 +434,11 @@ async function bench() {
 skins.bar();
 skins.furnish();
 skins.boot();
-level(localStorage.level || 'all');
+grid.setLevel(localStorage.level || 'all');
+marks();
 // while VRChat runs, home tells the time of the evening
-setInterval(() => { if (pages.now?.kind === 'home' && !document.hidden && viewer.closed()) pages.fill(); }, 60000);
+setInterval(() => { if (document.hidden) return; pill.look(); if (pages.now?.kind === 'home' && viewer.closed()) pages.fill(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pill.look(); });
 window.__TAURI__.event.listen('busy', e => busy(e.payload));
 window.__TAURI__.event.listen('say', ({ payload: p }) => p.text ? say(p.text, { bad: p.bad, long: true }) : say(p));
 window.__TAURI__.event.listen('job', e => job(e.payload));

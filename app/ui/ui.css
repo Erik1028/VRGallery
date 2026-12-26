@@ -52,7 +52,8 @@ nav em { font-style: normal; font-size: 12px; color: var(--faint); font-variant-
 /* ---- toolbar */
 main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 header { height: 64px; flex: none; display: flex; align-items: center; gap: 12px; padding-left: 20px; border-bottom: 1px solid var(--line); }
-h1 { font-size: 20px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+h1 { font-size: 20px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; flex: none; }
+h1.long { flex: 0 1 auto; }          /* a hair less than its width would cost a short one its last letters */
 .seg { display: flex; padding: 3px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); }
 .seg button { height: 26px; padding: 0 12px; border-radius: 7px; color: var(--dim); font-weight: 600; font-size: 12.5px; transition: background .15s, color .15s; }
 .seg button:hover { color: var(--text); }
@@ -71,7 +72,25 @@ h1 { font-size: 20px; font-weight: 650; white-space: nowrap; overflow: hidden; t
 .win button:hover { background: var(--hover); color: var(--text); }
 .win #w-close:hover { background: #c42b1c; color: #fff; }
 .win .i { width: 15px; height: 15px; stroke-width: 1.5; }
-@media (max-width: 1000px) { #size { display: none; } #side { width: 176px; } }
+.win { flex: none; }
+
+/* where you are in VRChat, on every page */
+#pill { display: flex; align-items: center; gap: 9px; flex: 0 600 auto; min-width: 176px; max-width: 380px; height: 42px; padding: 0 12px 0 4px; border-radius: 11px; background: var(--surface); border: 1px solid var(--line2); text-align: left; transition: background .15s, border-color .15s; }
+#pill:hover { background: var(--hover); border-color: color-mix(in srgb, var(--a) 45%, var(--line2)); }
+#pill > i { position: relative; flex: none; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--surface2); color: var(--dim); }
+#pill > i .i { width: 17px; height: 17px; }
+#pill > span { flex: 1; min-width: 0; line-height: 1.3; }
+#pill b, #pill small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pill b { font-size: 13px; font-weight: 650; }
+#pill small { font-size: 11.5px; color: var(--dim); }
+#pill em { margin-right: 7px; font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: color-mix(in srgb, var(--dim) 80%, var(--faint)); }
+#pill.live > i { background: #4fd08a; color: #0b1410; }
+#pill.live > i::after { content: ""; position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: 50%; background: #4fd08a; border: 2px solid var(--surface); }
+#pill.live em { color: #4fd08a; }
+/* beside the photos' own buttons there is room for the world, not for the rest */
+@media (max-width: 1380px) { [data-mode="photos"] #pill small span { display: none; } }
+@media (max-width: 1240px) { [data-mode="photos"] #pill { display: none; } }
+@media (max-width: 1000px) { #size { display: none; } #side { width: 176px; } header { gap: 8px; } header .seg button { padding: 0 8px; } .search { min-width: 60px; } }
 
 #chips { display: flex; gap: 8px; padding: 10px 20px 0; flex-wrap: wrap; }
 #chips { align-items: center; }
@@ -229,6 +248,7 @@ dialog .row { display: flex; justify-content: flex-end; gap: 9px; margin-top: 20
 #page.come > * { animation: come .22s var(--ease) backwards; }
 @keyframes come { from { opacity: 0; transform: translateY(6px); } }
 #page section { margin-top: 26px; min-width: 0; }
+[data-page="years"] #page section:first-child { margin-top: 0; }
 #page h2 { font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); margin-bottom: 12px; display: flex; gap: 10px; align-items: baseline; }
 #page h2 em { font-style: normal; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--faint); }
 .dim { color: var(--dim); }
@@ -237,6 +257,9 @@ dialog .row { display: flex; justify-content: flex-end; gap: 9px; margin-top: 20
 .tools { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
 .deck { display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); gap: 12px; }
 .deck.small { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); }
+.deck.months { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); }
+.deck.months .card:first-child { grid-column: span 2; grid-row: span 2; aspect-ratio: auto; min-height: 212px; content-visibility: visible; }
+.deck.months .card:first-child b { font-size: 19px; }
 .card { position: relative; aspect-ratio: 16 / 9.6; border-radius: 12px; overflow: hidden; background: var(--surface); text-align: left; content-visibility: auto; contain-intrinsic-size: 208px 125px; }
 .card img, .strip img, .who img { width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .15s, transform .3s var(--ease); display: block; }
 .card img.in, .strip img.in, .who img.in { opacity: 1; }
@@ -339,7 +362,7 @@ div.col, button.col { text-align: left; }
 .slide input { width: 190px; accent-color: var(--a); }
 .slide em { font-style: normal; font-weight: 600; width: 26px; text-align: right; font-variant-numeric: tabular-nums; }
 /* the first start: one card, and nothing else to click on */
-[data-page="welcome"] :is(#lists, #more, #foot, #mbar, .search, #title) { visibility: hidden; }
+[data-page="welcome"] :is(#lists, #more, #foot, #mbar, .search, #title, #pill) { visibility: hidden; }
 :root:not([data-skin="win95"]) [data-page="welcome"] #side { display: none; }
 [data-page="welcome"] header { border: 0; background: none; }
 #page .hello { max-width: 640px; margin: 0 auto; padding: 26px 30px 24px; }
