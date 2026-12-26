@@ -245,10 +245,55 @@ async def main():
         await becomes("deleted in Explorer: gone, but not to the bin", "SELECT missing, deleted_at FROM photos WHERE id=25", [(1, None)], patience=10)
         check("and from the window", await page.until("viewer.closed() && !grid.rows.ids.includes(25)") is not None)
 
+        # settings: locked while the old app is open
+        await page.key("Escape")
+        await page.click("document.querySelector('#more button')")
+        await page.until("pages.now?.kind === 'settings' && pages.data")
+        config = lambda: json.load(open(os.path.join(LIB, "config.json"), encoding="utf-8"))
+        with OldApp():
+            check("the settings are locked while the old app is open", await page.until("pages.el.querySelector('.note') && pages.el.querySelector('.dots button').disabled") is not None)
+            check("and Rust refuses too", "old VR Gallery" in str(await page.js("invoke('set', { key: 'accent', value: 'mint' }).catch(e => e)")) and config().get("accent") is None)
+            check("so does converting", "old VR Gallery" in str(await page.js("invoke('convert', { ids: [1] }).catch(e => e)")))
+        check("and open up when it closes", await page.until("!pages.el.querySelector('.note')") is not None)
+        await page.click("pages.el.querySelector('.dots [title=Amber]')")
+        check("another accent, at once", await page.until("getComputedStyle(document.documentElement).getPropertyValue('--a') === '#ffb04a'", 3) is not None and config()["accent"] == "amber")
+        await page.click("pages.el.querySelector('.dots [title=Ember]')")
+        check("another theme", await page.until("document.documentElement.dataset.palette === 'ember'", 3) is not None)
+        check("the rest of the file is as it was, and a copy is kept", config()["onboarded"] is True and json.load(open(os.path.join(LIB, "backups", time.strftime("config-%Y-%m-%d.json")), encoding="utf-8")).get("accent") is None)
+        await page.picture("11-settings")
+        more = os.path.join(TOP, "more")
+        os.makedirs(more)
+        png(os.path.join(more, "VRChat_2026-08-06_10-00-00.000_960x540.png"), (10, 200, 200), (200, 10, 200))
+        await page.js(f"pages.addFolder({json.dumps(more)})")
+        await becomes("photos of another folder come in", "SELECT COUNT(*) FROM photos WHERE folder=? AND scanned=1", [(1,)], more, patience=8)
+        check("and it is on the list", await page.until("pages.el.querySelectorAll('.set .icon').length === 2") is not None)
+        await page.js("(() => { const i = pages.el.querySelector('.field'); i.focus(); i.value = 'Me, Ő'; i.dispatchEvent(new Event('change')); })()")
+        check("names", await page.until("info.self_names.includes('Ő')") is not None and config()["self_names"] == ["Me", "Ő"], str(config()["self_names"]))
+
+        # PNG to JPG
+        await page.click("[...document.querySelectorAll('nav button')].find(b => b.children[1].textContent === 'Photos')")
+        await page.until("grid.rows.ids.length === 24 && " + SEEN)
+        before = sql("SELECT id, favorite, rating, taken_at, world_name FROM photos WHERE id IN (20,21)")
+        size = sql("SELECT SUM(filesize) FROM photos WHERE id IN (20,21)")[0][0]
+        pngs = [os.path.basename(p) for p, in sql("SELECT path FROM photos WHERE id IN (20,21)")]
+        await page.js("grid.clear(); grid.sel = new Set([20, 21]); grid.picked()")
+        await page.js("act.convert(grid.selected()), 1")
+        await page.until("document.querySelector('dialog')")
+        await page.picture("12-convert")
+        await page.key("Enter")
+        await becomes("two PNGs become JPGs", "SELECT COUNT(*) FROM photos WHERE id IN (20,21) AND path LIKE '%.jpg' AND filename LIKE 'VRChat%.jpg' AND missing=0", [(2,)], patience=8)
+        check("with everything known about them", sql("SELECT id, favorite, rating, taken_at, world_name FROM photos WHERE id IN (20,21)") == before, str(before[0]))
+        files = sql("SELECT path, filesize, mtime FROM photos WHERE id IN (20,21)")
+        check("the library knows the new files", all(os.path.getsize(p) == s and abs(os.path.getmtime(p) - m) < .01 for p, s, m in files))
+        check("the originals are in the bin", all(any(b.endswith(p) for b in os.listdir(BIN)) and not os.path.exists(os.path.join(PICS, p)) for p in pngs) and len(pngs) == 2, f"{size // 1024} -> {sum(f[1] for f in files) // 1024} KB")
+        await page.until("!grid.sel.size && document.querySelector('.toast')?.textContent.includes('converted')")
+        await asyncio.sleep(5)
+        check("and nothing came in twice", sql("SELECT COUNT(*) FROM photos") == [(26,)] and await page.js("grid.rows.ids.length") == 24, str(sql("SELECT COUNT(*) FROM photos")))
+
     # the Python app opens it afterwards as if nothing happened
     from vrgallery.db import Database, PhotoFilter
     db = Database(os.path.join(LIB, "vrgallery.db"))
-    check("the Python app reads it back", len(db.query_photos(PhotoFilter())) == 23 and [a["cnt"] for a in db.albums()] == [3]
+    check("the Python app reads it back", len(db.query_photos(PhotoFilter())) == 24 and [a["cnt"] for a in db.albums()] == [3]
           and len(db.recently_deleted()) == 1 and db._conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok")
     db.close()
     shutil.rmtree(TOP, ignore_errors=True)

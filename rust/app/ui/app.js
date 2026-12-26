@@ -2,7 +2,8 @@
 const { invoke } = window.__TAURI__.core;
 const win = window.__TAURI__.window.getCurrentWindow();
 const $ = id => document.getElementById(id);
-const ACCENTS = { vrblue: ['#3d8bff', '#5ad4ff'], green: ['#34d97a', '#8ae05e'], mint: ['#3be0a0', '#2ac0e0'], orchid: ['#c064ff', '#ff6b9e'], amber: ['#ffb04a', '#ff7a59'] };
+/** Two colours, and the one for text on them. */
+const ACCENTS = { vrblue: ['#3d8bff', '#5ad4ff', '#fff', 'VR Blue'], green: ['#34d97a', '#8ae05e', '#0b1410', 'Green'], mint: ['#3be0a0', '#2ac0e0', '#0b1410', 'Mint'], orchid: ['#c064ff', '#ff6b9e', '#fff', 'Orchid'], amber: ['#ffb04a', '#ff7a59', '#1a1206', 'Amber'] };
 
 let info = null, filter = {}, asked = 0;
 const isMe = name => !!info && info.self_names.includes(name);
@@ -83,7 +84,10 @@ function head() {
   $('back').hidden = !trail.length;
   $('title').textContent = page ? pages.title() : a ? a.name : filter.clean ? 'Clean up' : filter.deleted ? 'Recently deleted' : filter.favorites ? 'Favorites' : filter.media === 'video' ? 'Videos' : 'Photos';
   for (const b of document.querySelectorAll('nav button')) b.classList.toggle('on', b.page ? !!page && (page.kind === b.page || (page.kind === 'person' && b.page === 'people')) : main && b.is());
-  $('best').hidden = !(filter.clean && ['bursts', 'doubles'].includes(filter.clean) && grid.rows.ids.length);
+  const best = ['bursts', 'doubles'].includes(filter.clean);
+  $('best').hidden = page || !filter.clean || !grid.rows.ids.length;
+  $('best').textContent = best ? 'Keep the best' : 'Select all';
+  $('best').title = best ? 'Selects everything but the first of each group' : '';
   if (page) return;
   const c = $('chips');
   c.replaceChildren();
@@ -123,8 +127,8 @@ function nav(box, items) {
 
 async function refresh(keep) {
   info = await invoke('boot');
-  const root = document.documentElement, [a, b] = ACCENTS[info.accent] || ACCENTS.vrblue;
-  root.style.setProperty('--a', a); root.style.setProperty('--b', b);
+  const root = document.documentElement, [a, b, on] = ACCENTS[info.accent] || ACCENTS.vrblue;
+  root.style.setProperty('--a', a); root.style.setProperty('--b', b); root.style.setProperty('--on', on);
   root.dataset.palette = info.palette;
   nav($('nav'), [
     ['home', 'Home', null, 'home'],
@@ -136,6 +140,7 @@ async function refresh(keep) {
     ['spark', 'Moments', null, 'moments'], ['clock', 'Sessions', null, 'sessions'], ['chart', 'Statistics', null, 'stats']]);
   nav($('tidy'), [['broom', 'Clean up', null, { clean: 'doubles' }, () => !!filter.clean],
     ...(info.deleted ? [['trash', 'Recently deleted', info.deleted, { deleted: true }, () => !!filter.deleted]] : [])]);
+  nav($('more'), [['gear', 'Settings', null, 'settings']]);
   nav($('albums'), info.albums.map(x => ['album', x.name, x.count, { album_id: x.id }, () => filter.album_id === x.id, (px, py) => act.albumMenu(x, px, py)]));
   // looking at an album that is gone, or at the last thing in the bin
   if ((filter.album_id && !info.albums.some(x => x.id === filter.album_id)) || (filter.deleted && !info.deleted)) filter = {};
@@ -172,6 +177,7 @@ $('cleans').replaceChildren(...Object.entries(CLEAN).map(([k, [text]]) => {
 }));
 /** All but the first of every group, which is the favorite or the biggest file. */
 $('best').onclick = () => {
+  if (!['bursts', 'doubles'].includes(filter.clean)) return grid.all();
   const l = [];
   let i = 0;
   for (const [, n] of grid.rows.days) { l.push(...grid.rows.ids.slice(i + 1, i + n)); i += n; }
@@ -181,7 +187,11 @@ $('best').onclick = () => {
 $('back').onclick = back;
 
 /** What the library is being brought up to date with. */
-function busy(text) { $('busy').textContent = text; $('busy').hidden = !text; }
+function busy(text) {
+  $('busy').textContent = text; $('busy').hidden = !text;
+  // whether the old app is open decides if the settings can be changed
+  if (pages.now?.kind === 'settings' && pages.data?.locked !== text.includes('old VR Gallery')) pages.fill();
+}
 
 function sortButton() {
   const up = localStorage.sort === 'asc';

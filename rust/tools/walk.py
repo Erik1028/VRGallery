@@ -88,6 +88,9 @@ async def main():
         for k in ("bursts", "dark", "large"):
             await page.click(f"document.querySelector('#cleans [data-c={k}]')")
             check(k, await page.until(f"filter.clean === '{k}' && grid.rows.raw && grid.sel.size === 0 && document.querySelector('#cleans .on').dataset.c === '{k}'") is not None, f"{await page.js('grid.rows.ids.length')} photos")
+        await page.js("document.getElementById('best').click()")
+        check("select all of the large ones", await page.js("grid.sel.size === grid.rows.ids.length && document.getElementById('best').textContent === 'Select all'"))
+        await opens("Settings", "settings", "30-settings")
         await page.click(side("Photos"))
         check("and home to the photos", await page.until(f"grid.rows.ids.length === info.photos && !grid.rows.raw && document.getElementById('back').hidden && {SEEN}") is not None)
         ms = await page.js("(async () => { const t = performance.now(); for (const k of ['home', 'worlds', 'people', 'moments', 'sessions', 'stats']) await pages.open(k); return Math.round((performance.now() - t) / 6); })()")

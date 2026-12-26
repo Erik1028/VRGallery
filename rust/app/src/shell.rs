@@ -52,6 +52,33 @@ pub fn reveal(path: &str) {
     }
 }
 
+pub fn open_folder(dir: &Path) {
+    let _ = Command::new("explorer.exe").arg(dir).spawn();
+}
+
+pub fn pick_folder(window: isize) -> Option<String> {
+    use windows::Win32::{
+        Foundation::HWND,
+        System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED},
+        UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH},
+    };
+    let ask = || unsafe {
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+        d.SetOptions(d.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM)?;
+        d.Show(Some(HWND(window as *mut _)))?;
+        let name = d.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+        let path = name.to_string();
+        CoTaskMemFree(Some(name.0 as *const _));
+        windows::core::Result::Ok(path.ok())
+    };
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().ok()?;
+        let path = ask().ok().flatten();
+        CoUninitialize();
+        path
+    }
+}
+
 /// The world's page on vrchat.com. The id comes out of a file, so only the expected shape passes.
 pub fn open_world(id: &str) {
     if is_world(id) {

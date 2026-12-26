@@ -6,15 +6,16 @@
 //!   vrg-cli <library folder> meta                                 -> per photo, what its file says
 //!   vrg-cli <library folder> sigs                                 -> are our colour fingerprints the stored ones?
 //!   vrg-cli <library folder> pages <now, 2026-12-26T05:40:00>     -> everything the pages show, as JSON
+//!   vrg-cli <library folder> jpg <file.png> <quality>            -> makes a JPG beside it; the PNG stays
 //!   vrg-cli <library folder> index [folder with logs]             -> one pass of the indexer. WRITES into that library
 
 use std::{io::BufRead, path::Path, time::Instant};
-use vrg_core::{index::{self, Indexer}, library::Settings, log, meta, scan, thumbs::Thumbs, Filter, Library, Pages, Writer};
+use vrg_core::{convert, index::{self, Indexer}, log, meta, scan, thumbs::Thumbs, Filter, Library, Pages, Settings, Writer};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [dir, what, more @ ..] = args.as_slice() else {
-        eprintln!("vrg-cli <library folder> queries|thumbs|scan|meta|sigs|index");
+        eprintln!("vrg-cli <library folder> queries|thumbs|scan|meta|sigs|pages|jpg|index");
         std::process::exit(2);
     };
     let dir = Path::new(dir);
@@ -65,6 +66,10 @@ fn main() {
             }
         }
         "sigs" => sigs(dir, &lib),
+        "jpg" => {
+            let m = convert::to_jpg(Path::new(&more[0]), more[1].parse().unwrap()).unwrap();
+            println!("{} {} {}", m.size, t.elapsed().as_millis(), m.path.display());
+        }
         "index" => {
             let (edit, settings) = (Writer::new(dir), Settings::load(dir));
             let logs = more.first().map_or_else(log::folder, Into::into);

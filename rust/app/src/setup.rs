@@ -1,0 +1,43 @@
+//! The settings page.
+
+use crate::{edit::hwnd, me, shell, Gallery};
+use serde_json::{json, Value};
+use tauri::{AppHandle, State};
+use vrg_core::{index, write::Answer, Settings};
+
+#[tauri::command(async)]
+pub fn settings(g: State<Gallery>) -> Value {
+    let s = g.settings.read().unwrap().clone();
+    let (mut thumbs, mut bytes) = (0, 0);
+    for e in std::fs::read_dir(g.dir.join("thumbs")).into_iter().flatten().flatten() {
+        thumbs += 1;
+        bytes += e.metadata().map_or(0, |m| m.len());
+    }
+    let folders: Vec<Value> = s.folders.iter().map(|f| json!({"path": f, "there": f.is_dir()})).collect();
+    json!({
+        "folders": folders, "names": me(&g, &g.lib()), "accent": s.accent, "palette": s.palette,
+        "jpeg_quality": s.jpeg_quality, "copy_mode": if s.copy_px == 0 { "original" } else { "jpeg" },
+        "locked": index::other_app(&g.dir), "dir": g.dir, "thumbs": thumbs, "thumb_bytes": bytes,
+        "db_bytes": std::fs::metadata(g.dir.join("vrgallery.db")).map_or(0, |m| m.len()),
+    })
+}
+
+#[tauri::command(async)]
+pub fn set(g: State<Gallery>, key: String, value: Value) -> Answer<()> {
+    Settings::change(&g.dir, &key, &value)?;
+    g.changed(key == "folders");
+    Ok(())
+}
+
+/// Windows' own folder window. -> None when it was cancelled
+#[tauri::command(async)]
+pub fn pick_folder(app: AppHandle) -> Option<String> {
+    let window = hwnd(&app);
+    // it wants a thread of its own kind, and the ones commands run on are shared
+    std::thread::spawn(move || shell::pick_folder(window)).join().ok().flatten()
+}
+
+#[tauri::command]
+pub fn open_folder(g: State<Gallery>) {
+    shell::open_folder(&g.dir);
+}

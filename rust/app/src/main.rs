@@ -11,6 +11,7 @@
 mod edit;
 mod files;
 mod serve;
+mod setup;
 mod shell;
 
 use serde::Serialize;
@@ -18,7 +19,7 @@ use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::{mpsc, Arc, Mutex, RwLock},
+    sync::{mpsc, Arc, Mutex, PoisonError, RwLock},
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -31,7 +32,7 @@ use vrg_core::{
 };
 
 pub struct Gallery {
-    dir: PathBuf,
+    pub dir: PathBuf,
     logs: PathBuf,
     bench: Option<PathBuf>,
     pub thumbs: Thumbs,
@@ -47,6 +48,8 @@ pub struct Gallery {
     status: Mutex<String>,
     /// What the indexer is at, for the corner of the window.
     busy: Mutex<String>,
+    /// Held while files change places, so the indexer does not take one for new half way.
+    pub moving: Mutex<()>,
 }
 
 impl Gallery {
@@ -54,7 +57,7 @@ impl Gallery {
         self.lib.read().unwrap().clone()
     }
 
-    fn busy(&self, app: &AppHandle, text: &str) {
+    pub fn busy(&self, app: &AppHandle, text: &str) {
         let mut now = self.busy.lock().unwrap();
         if *now != text {
             *now = text.to_owned();
@@ -168,6 +171,7 @@ fn keep_up(app: AppHandle, looks: mpsc::Receiver<scan::Scan>) {
             due |= now != logs;
             logs = now;
         }
+        let _still = g.moving.lock().unwrap_or_else(PoisonError::into_inner);
         if index::other_app(&g.dir) {
             g.busy(&app, "The old VR Gallery is open and adds new photos");
             continue;
@@ -408,6 +412,7 @@ fn main() {
         became: Mutex::default(),
         status: Mutex::default(),
         busy: Mutex::default(),
+        moving: Mutex::default(),
         dir,
     };
     let (small, large) = (serve::Pool::new(6), serve::Pool::new(3));
@@ -421,7 +426,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             boot, query, page, cleanup, photo, reveal, open_world, bench_done, edit::about, edit::favorite, edit::rate, edit::album_new, edit::album_add,
             edit::album_remove, edit::album_rename, edit::album_delete, edit::recycle, edit::restore, edit::open_bin, edit::drag, edit::copy,
-            edit::who, edit::tag, edit::untag
+            edit::who, edit::tag, edit::untag, edit::convert, setup::settings, setup::set, setup::pick_folder, setup::open_folder
         ])
         .setup(|app| {
             let handle = app.handle().clone();

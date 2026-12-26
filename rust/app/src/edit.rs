@@ -3,8 +3,9 @@
 use crate::{files, Gallery};
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use std::{path::Path, sync::PoisonError};
 use tauri::{AppHandle, Manager, State};
-use vrg_core::{sig, write::Answer, Photo};
+use vrg_core::{convert, index, sig, write::Answer, Photo};
 
 /// Photos on disk that the library has not indexed yet have nothing to write to.
 fn known(g: &Gallery, ids: &[i64]) -> Answer<Vec<i64>> {
@@ -18,8 +19,12 @@ fn paths(g: &Gallery, ids: &[i64]) -> Vec<(i64, String)> {
     ids.iter().filter_map(|&i| lib.photo(i)).map(|p| (p.id, p.path.clone())).collect()
 }
 
-fn hwnd(app: &AppHandle) -> isize {
+pub fn hwnd(app: &AppHandle) -> isize {
     app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map_or(0, |h| h.0 as isize)
+}
+
+fn is_png(p: &Photo) -> bool {
+    !p.missing && p.name.to_lowercase().ends_with(".png")
 }
 
 /// What a menu or a question needs to know about a selection.
@@ -30,6 +35,8 @@ pub fn about(g: State<Gallery>, ids: Vec<i64>) -> Value {
     json!({
         "count": l.len(),
         "bytes": l.iter().map(|p| p.size).sum::<u64>(),
+        "pngs": l.iter().filter(|p| is_png(p)).count(),
+        "png_bytes": l.iter().filter(|p| is_png(p)).map(|p| p.size).sum::<u64>(),
         "all_favorite": l.iter().all(|p| p.favorite),
         "rating": l.first().map(|p| p.rating).filter(|r| l.iter().all(|p| p.rating == *r)),
         "albums": lib.albums.iter().filter(|a| l.iter().all(|p| p.albums.contains(&a.id))).map(|a| a.id).collect::<Vec<_>>(),
@@ -115,6 +122,49 @@ pub fn restore(g: State<Gallery>, ids: Vec<i64>) -> Answer<Value> {
     }
     g.changed(true);
     Ok(json!({"done": done, "missing": all.len() - done.len()}))
+}
+
+/// PNGs become JPGs, one after the other. The library follows first and the original is recycled last,
+/// so whatever stops this half way, no photo loses its stars or its file.
+#[tauri::command(async)]
+pub fn convert(app: AppHandle, g: State<Gallery>, ids: Vec<i64>) -> Answer<Value> {
+    if index::other_app(&g.dir) {
+        return Err("Close the old VR Gallery first: it could take the new files for new photos.".into());
+    }
+    let ids = known(&g, &ids)?;
+    let _still = g.moving.lock().unwrap_or_else(PoisonError::into_inner);
+    let lib = g.lib();
+    let l: Vec<&Photo> = ids.iter().filter_map(|&i| lib.photo(i)).filter(|p| is_png(p)).collect();
+    let quality = g.settings.read().unwrap().jpeg_quality;
+    let (mut done, mut saved, mut errors) = (0, 0i64, Vec::new());
+    for (i, p) in l.iter().enumerate() {
+        g.busy(&app, &format!("Converting to JPG · {} of {}", i + 1, l.len()));
+        match one(&g, p, quality) {
+            Ok(size) => (done, saved) = (done + 1, saved + p.size as i64 - size as i64),
+            Err(e) => errors.push(format!("{}: {e}", p.name)),
+        }
+    }
+    g.busy(&app, "");
+    g.changed(true);
+    Ok(json!({"done": done, "saved": saved, "errors": errors}))
+}
+
+/// -> the size of the JPG
+fn one(g: &Gallery, p: &Photo, quality: u8) -> Answer<u64> {
+    let new = convert::to_jpg(Path::new(&p.path), quality)?;
+    let undo = |e: String| {
+        let _ = std::fs::remove_file(&new.path);
+        e
+    };
+    convert::move_thumb(&g.dir, p, &new);
+    g.edit.moved(p.id, &new.path.to_string_lossy(), new.size, new.mtime).map_err(undo)?;
+    let (gone, e) = g.bin.recycle(&[p.path.clone()]);
+    if gone.is_empty() {
+        // the original stays, so the photo stays with it; the copy goes only when the library is back
+        g.edit.moved(p.id, &p.path, p.size, p.mtime)?;
+        return Err(undo(e));
+    }
+    Ok(new.size)
 }
 
 #[tauri::command]

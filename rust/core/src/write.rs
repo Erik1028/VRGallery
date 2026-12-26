@@ -139,6 +139,12 @@ impl Writer {
         self.each("UPDATE photos SET missing=0, deleted_at=?1 WHERE id=?2", ids, None::<String>)
     }
 
+    /// The same photo in another file: everything known about it stays.
+    pub fn moved(&self, id: i64, path: &str, size: u64, mtime: f64) -> Answer<()> {
+        let name = Path::new(path).file_name().unwrap_or_default().to_string_lossy();
+        self.change(|t| t.execute("UPDATE photos SET path=?1, filename=?2, filesize=?3, mtime=?4 WHERE id=?5", params![path, name, size as i64, mtime, id]).map(drop))
+    }
+
     /// The new album's id, or the id of the one already called that.
     pub fn album_new(&self, name: &str) -> Answer<i64> {
         let name = album_name(name)?;

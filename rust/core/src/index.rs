@@ -3,9 +3,9 @@
 //! Only differences are written, so a pass with no news leaves the database alone.
 
 use crate::{
-    library::{Library, Settings, DB_NAME},
+    library::{Library, DB_NAME},
     log::{self, Matcher, Reader},
-    meta, scan, sig,
+    meta, scan, sig, Settings,
     thumbs::{self, Look},
     write::{Answer, Writer},
 };

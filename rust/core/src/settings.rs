@@ -1,0 +1,167 @@
+//! config.json: the settings the Python app keeps. Read whole, changed one value at a time, and
+//! whatever else is in the file stays as it is.
+
+use crate::{index, write::{now, Answer}};
+use serde::Serialize;
+use serde_json::{json, Map, Value};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+const FILE: &str = "config.json";
+/// How many days of copies stay.
+const KEEP: usize = 14;
+pub const ACCENTS: [&str; 5] = ["vrblue", "green", "mint", "orchid", "amber"];
+pub const PALETTES: [&str; 2] = ["midnight", "ember"];
+
+/// Only what this app uses so far.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Settings {
+    pub folders: Vec<PathBuf>,
+    pub self_names: Vec<String>,
+    pub accent: String,
+    pub palette: String,
+    pub thumb_px: u32,
+    pub sort_desc: bool,
+    /// Copying one photo: at most this many pixels a side; 0 leaves it as it is.
+    pub copy_px: u32,
+    pub jpeg_quality: u8,
+}
+
+fn read(dir: &Path) -> Answer<Map<String, Value>> {
+    match fs::read(dir.join(FILE)) {
+        Ok(b) => serde_json::from_slice(&b).map_err(|_| "config.json is damaged, so nothing was changed.".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Map::new()),
+        Err(e) => Err(format!("The settings cannot be read: {e}")),
+    }
+}
+
+impl Settings {
+    pub fn load(dir: &Path) -> Self {
+        let v = Value::Object(read(dir).unwrap_or_default());
+        let list = |k: &str| -> Vec<String> {
+            let items = v[k].as_array().map(Vec::as_slice).unwrap_or_default();
+            items.iter().filter_map(|x| x.as_str()).filter(|s| !s.is_empty()).map(str::to_owned).collect()
+        };
+        let mut folders: Vec<PathBuf> = list("folders").into_iter().map(PathBuf::from).collect();
+        if folders.is_empty() {
+            let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
+            folders.extend(Some(home.join("Pictures").join("VRChat")).filter(|p| p.is_dir()));
+        }
+        Settings {
+            folders,
+            self_names: list("self_names"),
+            accent: v["accent"].as_str().unwrap_or("vrblue").to_owned(),
+            palette: v["palette"].as_str().unwrap_or("midnight").to_owned(),
+            thumb_px: v["thumb_px"].as_u64().unwrap_or(176).clamp(100, 480) as u32,
+            sort_desc: v["sort_desc"].as_bool().unwrap_or(true),
+            copy_px: if v["copy_mode"] == "original" { 0 } else { v["copy_max_px"].as_u64().unwrap_or(2560).clamp(64, 16384) as u32 },
+            jpeg_quality: v["jpeg_quality"].as_u64().unwrap_or(92).clamp(60, 100) as u8,
+        }
+    }
+
+    /// One value. The file as it was before the first change of a day stays in backups/.
+    pub fn change(dir: &Path, key: &str, value: &Value) -> Answer<()> {
+        if index::other_app(dir) {
+            return Err("Close the old VR Gallery first: it would write its own settings over this.".into());
+        }
+        let value = allowed(&Self::load(dir), key, value)?;
+        let mut all = read(dir)?;
+        if all.get(key) == Some(&value) {
+            return Ok(());
+        }
+        keep_a_copy(dir)?;
+        all.insert(key.to_owned(), value);
+        let part = dir.join(format!("{FILE}.part"));
+        fs::write(&part, serde_json::to_vec_pretty(&all).unwrap_or_default())
+            .and_then(|()| fs::rename(&part, dir.join(FILE)))
+            .inspect_err(|_| drop(fs::remove_file(&part)))
+            .map_err(|e| format!("The settings could not be written: {e}"))
+    }
+}
+
+/// The value as it goes into the file, or why it does not.
+fn allowed(now: &Settings, key: &str, value: &Value) -> Answer<Value> {
+    let no = || Err(format!("{value} is not a setting for {key}."));
+    let one_of = |l: &[&str]| if value.as_str().is_some_and(|v| l.contains(&v)) { Ok(value.clone()) } else { no() };
+    let texts = || -> Option<Vec<String>> {
+        let l: Option<Vec<&str>> = value.as_array()?.iter().map(Value::as_str).collect();
+        let mut out: Vec<String> = Vec::new();
+        for s in l?.into_iter().map(str::trim).filter(|s| !s.is_empty()) {
+            if !out.iter().any(|o| o.to_lowercase() == s.to_lowercase()) {
+                out.push(s.to_owned());
+            }
+        }
+        Some(out)
+    };
+    match key {
+        "accent" => one_of(&ACCENTS),
+        "palette" => one_of(&PALETTES),
+        "copy_mode" => one_of(&["jpeg", "original"]),
+        "jpeg_quality" => match value.as_u64() {
+            Some(60..=100) => Ok(value.clone()),
+            _ => no(),
+        },
+        "self_names" => texts().map_or_else(no, |l| Ok(json!(l))),
+        "folders" => {
+            let Some(l) = texts().filter(|l| !l.is_empty()) else { return Err("At least one folder has to stay.".into()) };
+            for f in &l {
+                let p = Path::new(f);
+                // one that is already there may be on a drive that is not
+                if !now.folders.iter().any(|o| o == p) && !(p.is_absolute() && p.is_dir()) {
+                    return Err(format!("{f} is not a folder."));
+                }
+            }
+            Ok(json!(l))
+        }
+        _ => no(),
+    }
+}
+
+fn keep_a_copy(dir: &Path) -> Answer<()> {
+    let from = dir.join(FILE);
+    let to = dir.join("backups");
+    let file = to.join(format!("config-{}.json", &now()[..10]));
+    if !from.is_file() || file.is_file() {
+        return Ok(());
+    }
+    fs::create_dir_all(&to)
+        .and_then(|()| fs::copy(&from, &file))
+        .map_err(|e| format!("The settings could not be backed up, so nothing was changed: {e}"))?;
+    let ours = |n: &str| n.strip_prefix("config-").and_then(|n| n.strip_suffix(".json")).is_some_and(|d| d.len() == 10 && d.starts_with("20"));
+    let mut l: Vec<String> = fs::read_dir(&to).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| ours(n)).collect();
+    l.sort();
+    for old in l.iter().rev().skip(KEEP) {
+        let _ = fs::remove_file(to.join(old));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_value_changes_and_the_rest_stays() {
+        let dir = std::env::temp_dir().join(format!("vrg-settings-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let old = r#"{"accent": "vrblue", "webhook_url": "secret", "window": [1, 2, 3, 4, false], "folders": ["Q:\\gone"]}"#;
+        fs::write(dir.join(FILE), old).unwrap();
+        Settings::change(&dir, "accent", &json!("mint")).unwrap();
+        let v = read(&dir).unwrap();
+        assert_eq!((&v["accent"], &v["webhook_url"], &v["window"]), (&json!("mint"), &json!("secret"), &json!([1, 2, 3, 4, false])));
+        assert_eq!(fs::read_to_string(dir.join("backups").join(format!("config-{}.json", &now()[..10]))).unwrap(), old);
+
+        let here = dir.to_string_lossy().into_owned();
+        Settings::change(&dir, "folders", &json!(["Q:\\gone", here, here.to_uppercase()])).unwrap();
+        assert_eq!(Settings::load(&dir).folders, [PathBuf::from("Q:\\gone"), dir.clone()]);
+        for (k, bad) in [("folders", json!(["Q:\\other"])), ("folders", json!([])), ("accent", json!("#fff")), ("jpeg_quality", json!(20)), ("webhook_url", json!("x"))] {
+            assert!(Settings::change(&dir, k, &bad).is_err(), "{k} {bad}");
+        }
+        fs::write(dir.join(FILE), "{ broken").unwrap();
+        assert!(Settings::change(&dir, "accent", &json!("green")).is_err());
+        assert_eq!(fs::read_to_string(dir.join(FILE)).unwrap(), "{ broken", "a damaged file is left for a person to look at");
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

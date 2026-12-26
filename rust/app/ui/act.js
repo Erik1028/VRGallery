@@ -192,6 +192,20 @@ const act = {
     else say(`${many(out.done.length)} restored.`);
   },
 
+  async convert(ids) {
+    const { count, pngs, png_bytes: bytes } = await invoke('about', { ids });
+    if (!pngs) return say('Only PNGs can be converted.');
+    const { jpeg_quality: q } = await invoke('settings');
+    const text = `${humanSize(bytes)} now, usually a tenth to a fifth of that as JPG (quality ${q}). The originals go to the Recycle Bin. Favorites, albums and names stay.` + (pngs < count ? ` ${count - pngs} of the selected are not PNGs and stay as they are.` : '');
+    if (!await ask({ title: `Convert ${many(pngs)} to JPG?`, text, ok: 'Convert' })) return;
+    const out = await run('convert', { ids });
+    if (!out) return;
+    grid.clear();
+    const freed = `${many(out.done)} converted, ${humanSize(Math.max(0, out.saved))} freed.`;
+    if (out.errors.length) say(`${out.done ? freed + ' ' : ''}${many(out.errors.length)} could not be: ${out.errors[0]}`, { bad: true });
+    else say(freed);
+  },
+
   /** The right-click menu of one photo or a selection. */
   async menu(ids, x, y) {
     if (filter.deleted) return pop.open(x, y, [
@@ -208,6 +222,7 @@ const act = {
     const inAlbum = info.albums.find(a => a.id === filter.album_id);
     if (inAlbum) list.push({ icon: 'close', text: `Remove from ${inAlbum.name}`, act: () => act.leave(ids, inAlbum) });
     list.push(null, { icon: 'copy', text: one ? 'Copy' : 'Copy files', act: () => act.copy(ids) });
+    if (all.pngs) list.push({ icon: 'shrink', text: 'Convert to JPG…', act: () => act.convert(ids) });
     if (one) {
       list.push({ icon: 'folder', text: 'Show in folder', act: () => invoke('reveal', { id: one.id }) });
       const look = f => () => { viewer.close(); go(f); };
@@ -238,7 +253,7 @@ const act = {
     const ids = grid.selected(), all = await invoke('about', { ids }), album = info.albums.find(a => a.id === filter.album_id);
     if (grid.sel.size !== n) return;
     bar.querySelector('b').textContent = `${n.toLocaleString('en')} selected  ·  ${humanSize(all.bytes)}`;
-    const kind = `${!!filter.deleted} ${album ? album.name : ''}`;
+    const kind = `${!!filter.deleted} ${!!filter.clean} ${album ? album.name : ''}`;
     if (bar.kind !== kind) {
       bar.kind = kind;
       const button = (ic, title, fn) => { const b = make('button', 'icon ' + ic); b.innerHTML = icon(ic); b.title = title; b.onclick = fn; return b; };
@@ -252,6 +267,7 @@ const act = {
         button('album', 'Add to album', above((x, y) => act.albums(grid.selected(), x, y))),
         ...(album ? [button('minus', `Remove from ${album.name}`, () => act.leave(grid.selected(), album))] : []),
         button('copy', 'Copy files (Ctrl+C)', () => act.copy(grid.selected())),
+        ...(filter.clean ? [button('shrink', 'Convert to JPG', () => act.convert(grid.selected()))] : []),
         button('trash', 'Move to Recycle Bin (Del)', () => act.recycle(grid.selected())),
       ]));
     }

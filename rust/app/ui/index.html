@@ -39,6 +39,8 @@
 <g id="i-chart"><path d="M4 20h16M7 16.500V11M12 16.500V5M17 16.500V8.500"/></g>
 <g id="i-broom"><path d="M14.500 3.500L11 11M7 11h8.500l1.500 9.500H4.500zM9 15.500v5M12.500 15.500v5"/></g>
 <g id="i-calendar"><rect x="4" y="5.500" width="16" height="15" rx="2.500"/><path d="M4 10h16M8.500 3.500v4M15.500 3.500v4"/></g>
+<g id="i-gear"><path d="M4 7.500h8M18 7.500h2M4 16.500h2M12 16.500h8"/><circle cx="15" cy="7.500" r="2.800"/><circle cx="9" cy="16.500" r="2.800"/></g>
+<g id="i-shrink"><path d="M4 14h6v6M20 10h-6V4M10 14l-6.500 6.500M14 10l6.500-6.500"/></g>
 <g id="i-min"><path d="M6 12h12"/></g>
 <g id="i-max"><rect x="6.500" y="6.500" width="11" height="11" rx="1.500"/></g>
 </defs>
@@ -55,6 +57,7 @@
   <div class="cap"><span>Tidy up</span></div>
   <nav id="tidy"></nav>
   </div>
+  <nav id="more"></nav>
   <div id="foot"><span id="busy" hidden></span><span id="total"></span><span id="version"></span></div>
 </aside>
 
@@ -64,7 +67,7 @@
     <h1 id="title" data-tauri-drag-region>Photos</h1>
     <div class="seg" id="levels" role="tablist"></div>
     <div class="seg" id="cleans" hidden></div>
-    <button class="btn" id="best" title="Selects everything but the first of each group" hidden>Keep the best</button>
+    <button class="btn" id="best" hidden>Keep the best</button>
     <label class="search"><svg class="i" viewBox="0 0 24 24"><use href="#i-search"/></svg><input id="search" type="text" placeholder="Search world, person, file" spellcheck="false" autocomplete="off"></label>
     <button class="icon" id="sort" title="Newest first"><svg class="i" viewBox="0 0 24 24"><use href="#i-sort"/></svg></button>
     <input id="size" type="range" min="110" max="420" step="1" title="Photo size">

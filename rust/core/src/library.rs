@@ -20,46 +20,6 @@ pub fn default_dir() -> PathBuf {
     base.join("VRGallery")
 }
 
-/// The part of config.json this app follows. Never written back.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Settings {
-    pub folders: Vec<PathBuf>,
-    pub self_names: Vec<String>,
-    pub accent: String,
-    pub palette: String,
-    pub thumb_px: u32,
-    pub sort_desc: bool,
-    /// Copying one photo: at most this many pixels a side; 0 leaves it as it is.
-    pub copy_px: u32,
-}
-
-impl Settings {
-    pub fn load(dir: &Path) -> Self {
-        let v: serde_json::Value = fs::read(dir.join("config.json"))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        let list = |k: &str| -> Vec<String> {
-            let items = v[k].as_array().map(Vec::as_slice).unwrap_or_default();
-            items.iter().filter_map(|x| x.as_str()).filter(|s| !s.is_empty()).map(str::to_owned).collect()
-        };
-        let mut folders: Vec<PathBuf> = list("folders").into_iter().map(PathBuf::from).collect();
-        if folders.is_empty() {
-            let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
-            folders.extend(Some(home.join("Pictures").join("VRChat")).filter(|p| p.is_dir()));
-        }
-        Settings {
-            folders,
-            self_names: list("self_names"),
-            accent: v["accent"].as_str().unwrap_or("vrblue").to_owned(),
-            palette: v["palette"].as_str().unwrap_or("midnight").to_owned(),
-            thumb_px: v["thumb_px"].as_u64().unwrap_or(176).clamp(100, 480) as u32,
-            sort_desc: v["sort_desc"].as_bool().unwrap_or(true),
-            copy_px: if v["copy_mode"] == "original" { 0 } else { v["copy_max_px"].as_u64().unwrap_or(2560).clamp(64, 16384) as u32 },
-        }
-    }
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct Photo {
     /// The database's id; negative for a file on disk the library has not indexed yet.

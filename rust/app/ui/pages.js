@@ -13,7 +13,7 @@ const pages = {
   el: document.getElementById('page'),
   now: null,            // {kind, arg}
   sort: { worlds: 'most', people: 'most', avatars: 'most' },
-  names: { home: 'Home', worlds: 'Worlds', people: 'People', avatars: 'Avatars', moments: 'Moments', sessions: 'Sessions', stats: 'Statistics' },
+  names: { home: 'Home', worlds: 'Worlds', people: 'People', avatars: 'Avatars', moments: 'Moments', sessions: 'Sessions', stats: 'Statistics', settings: 'Settings' },
 
   async open(kind, arg = '', top = 0, text = '') {
     this.now = { kind, arg };
@@ -24,8 +24,9 @@ const pages = {
   },
   /** The same page with what is known now. */
   async fill(top = this.el.scrollTop) {
-    const p = this.now, { data, v } = await invoke('page', { kind: p.kind, arg: p.arg });
-    if (this.now !== p) return;
+    const p = this.now, { data, v } = p.kind === 'settings' ? { data: await invoke('settings') } : await invoke('page', { kind: p.kind, arg: p.arg });
+    // not under the fingers of someone typing a setting
+    if (this.now !== p || (p.kind === 'settings' && this.el.contains(document.activeElement) && document.activeElement.type === 'text')) return;
     this.v = v;
     this.data = data;
     this.el.replaceChildren(...(data ? this[p.kind](data) : [this.none('Nobody by that name is in the library', '')]).filter(Boolean));
@@ -255,13 +256,72 @@ const pages = {
       pair(list('Avatars', s.top_avatars, c => go({ avatar: c.name, label: c.name })), plain('Instances', s.instances, INSTANCES), plain('Regions', s.regions, REGIONS)),
       !year && this.section('Storage', '', make('p', 'dim', this.pace(s)))];
   },
+  /* ---- settings: config.json is shared with the old app, which keeps its own copy while it runs */
+  settings(s) {
+    const set = async (key, value) => { await run('set', { key, value }); this.fill(); };
+    const card = (title, ...rows) => { const c = make('section', 'card-s'); c.append(make('h2', '', title), ...rows.filter(Boolean)); return c; };
+    const row = (name, note, ...on) => {
+      const r = make('div', 'set'), t = make('div');
+      t.append(make('b', '', name));
+      if (note) t.append(make('p', '', note));
+      r.append(t, ...on);
+      return r;
+    };
+    const btn = (text, act) => { const b = make('button', 'btn', text); b.onclick = act; b.disabled = s.locked; return b; };
+    const choice = (now, l, act) => {
+      const seg = make('div', 'seg');
+      seg.append(...l.map(([k, t]) => { const b = make('button', k === now ? 'on' : '', t); b.disabled = s.locked; b.onclick = () => act(k); return b; }));
+      return seg;
+    };
+    const dots = (now, l, act) => {
+      const d = make('div', 'dots');
+      d.append(...l.map(([k, a, b, name]) => {
+        const x = make('button', k === now ? 'on' : '');
+        x.style.background = `linear-gradient(135deg, ${a} 50%, ${b} 50%)`;
+        x.title = name; x.disabled = s.locked; x.onclick = () => act(k);
+        return x;
+      }));
+      return d;
+    };
+    const paths = s.folders.map(f => f.path);
+    const names = make('input', 'field'), quality = make('input'), q = make('em', '', s.jpeg_quality);
+    names.type = 'text'; names.value = s.names.join(', '); names.spellcheck = false; names.disabled = s.locked;
+    names.onchange = () => { names.blur(); set('self_names', names.value.split(',')); };
+    names.onkeydown = e => { if (e.key === 'Enter') names.blur(); };
+    Object.assign(quality, { type: 'range', min: 60, max: 100, value: s.jpeg_quality, disabled: s.locked, oninput: () => { q.textContent = quality.value; }, onchange: () => set('jpeg_quality', +quality.value) });
+    const slider = make('div', 'slide');
+    slider.append(quality, q);
+    const locked = make('div', 'note', 'The old VR Gallery is open. The two share these settings, so they can only be changed here once it is closed, in the tray too.');
+    return [s.locked && locked,
+      card('Photo folders', ...s.folders.map(f => {
+        const x = make('button', 'icon');
+        x.innerHTML = icon('close');
+        x.title = 'Take it off the list. The files stay where they are.';
+        x.disabled = s.locked;
+        x.onclick = () => set('folders', paths.filter(p => p !== f.path));
+        return row(f.path, f.there ? '' : 'Not there at the moment. Its photos stay in the library.', ...(paths.length > 1 ? [x] : []));
+      }), btn('Add a folder…', async () => { const f = await run('pick_folder'); if (f) this.addFolder(f); })),
+      card('Look',
+        row('Theme', '', dots(s.palette, [['midnight', '#0d0f15', '#3d8bff', 'Midnight'], ['ember', '#141010', '#ffb04a', 'Ember']], k => set('palette', k))),
+        row('Accent color', '', dots(s.accent, Object.entries(ACCENTS).map(([k, [a, b, , name]]) => [k, a, b, name]), k => set('accent', k)))),
+      card('Photos',
+        row('Copying one photo', 'What Ctrl+C puts on the clipboard.', choice(s.copy_mode, [['jpeg', 'Smaller, quick to paste'], ['original', 'Full size']], k => set('copy_mode', k))),
+        row('JPG quality', 'For Convert to JPG.', slider)),
+      card('You', row('Your names in VRChat', 'Kept off the People page. New ones are learned from VRChat’s logs.', names)),
+      card('Library', row(s.dir, `${s.thumbs.toLocaleString('en')} thumbnails, ${humanSize(s.thumb_bytes)}. Database, ${humanSize(s.db_bytes)}. Everything stays on this PC, and a copy of the database from each of the last 14 days of changes is in backups.`,
+        Object.assign(btn('Open the folder', () => invoke('open_folder')), { disabled: false }))),
+    ];
+  },
+  addFolder(f) {
+    return run('set', { key: 'folders', value: [...this.data.folders.map(x => x.path), f] }).then(() => this.fill());
+  },
   pace(s) {
     const l = s.months.slice(-6), nr = m => +m.slice(0, 4) * 12 + +m.slice(5, 7), out = [];
     if (l.length > 1) {
       const span = nr(l.at(-1)[0]) - nr(l[0][0]) + 1, bytes = l.reduce((a, m) => a + m[2], 0) / span, n = l.reduce((a, m) => a + m[1], 0) / span;
       out.push(`You are adding about ${humanSize(bytes)} and ${Math.round(n)} photos a month, roughly ${humanSize(bytes * 12)} a year at this pace.`);
     }
-    if (s.png[0]) out.push(`${s.png[0].toLocaleString('en')} PNGs take ${humanSize(s.png[1])}; as JPG they would take about a third of that.`);
+    if (s.png[0]) out.push(`${s.png[0].toLocaleString('en')} PNGs take ${humanSize(s.png[1])}; as JPG they would take roughly a tenth to a fifth of that.`);
     return out.join(' ') || 'Not enough history yet.';
   },
 };
