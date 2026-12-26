@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry
@@ -37,6 +37,13 @@ jobs:
 
       - name: Build
         run: cargo build --release --locked
+
+      - uses: actions/cache/save@v6      # now, so that a test that fails does not cost the next build its start
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
 
       - name: Installer
         shell: pwsh

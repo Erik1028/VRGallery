@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import winreg
 
 import aiohttp
 
@@ -98,11 +99,15 @@ async def window(exe, args, out, port):
     # a browser profile of its own: the real app's view settings stay as they are
     profile = tempfile.mkdtemp(prefix="vrg-profile-")
     env = dict(os.environ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={port}", WEBVIEW2_USER_DATA_FOLDER=profile)
+    if os.environ.get("GITHUB_ACTIONS"):
+        # everything runs as an administrator there, and WebView2 then takes this from nowhere but the PC's own policy
+        with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments", 0, winreg.KEY_SET_VALUE) as k:
+            winreg.SetValueEx(k, os.path.basename(exe), 0, winreg.REG_SZ, f"--remote-debugging-port={port}")
     app, t0 = aside.Popen([exe, *args], env=env), time.monotonic()
     try:
         async with aiohttp.ClientSession() as http:
             page = None
-            while not page and time.monotonic() - t0 < 25:
+            while not page and time.monotonic() - t0 < 60:
                 with contextlib.suppress(aiohttp.ClientError, OSError):
                     tabs = await (await http.get(f"http://127.0.0.1:{port}/json")).json()
                     tabs = [t for t in tabs if t["type"] == "page"]
