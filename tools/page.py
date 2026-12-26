@@ -92,6 +92,22 @@ class Page:
             f.write(base64.b64decode(r["data"]))
 
 
+async def why(http, port, out):
+    """What there is instead of the window, for a PC nobody can look at."""
+    try:
+        print("      DevTools:", (await (await http.get(f"http://127.0.0.1:{port}/json")).text())[:300])
+    except (aiohttp.ClientError, OSError) as e:
+        print("      DevTools:", e)
+    look = "Get-CimInstance Win32_Process -Filter \"name='msedgewebview2.exe' or name='VRGallery.exe'\" | Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { '      ' + $_.ProcessId + ' ' + $_.CommandLine.Substring(0, [Math]::Min(700, $_.CommandLine.Length)) }"
+    print(subprocess.run(["powershell", "-NoProfile", "-Command", look], capture_output=True, text=True, errors="replace").stdout)
+    for title, kind, shown in aside.windows():
+        print("      window:", repr(title), kind, "shown" if shown else "hidden")
+    if aside.NAME == "Default":
+        with contextlib.suppress(Exception):
+            from PIL import ImageGrab
+            ImageGrab.grab().save(os.path.join(out, "instead.png"))
+
+
 @contextlib.asynccontextmanager
 async def window(exe, args, out, port):
     """The app, started and connected to; closed again whatever happens."""
@@ -115,6 +131,7 @@ async def window(exe, args, out, port):
                         page = Page(await http.ws_connect(tabs[0]["webSocketDebuggerUrl"], max_msg_size=0), out)
                 await asyncio.sleep(.1)
             if not page:
+                await why(http, port, out)
                 sys.exit(f"FAIL  no window on port {port}; the app {'runs' if app.poll() is None else 'ended with ' + str(app.returncode)}")
             page.app = app
             for d in ("Runtime", "Log", "Page"):

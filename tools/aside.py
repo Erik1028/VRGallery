@@ -5,10 +5,27 @@ import os
 import subprocess
 from ctypes import wintypes as w
 
-NAME = "vrg-tests"
+NAME = "Default" if os.environ.get("GITHUB_ACTIONS") else "vrg-tests"      # nobody is disturbed there, and it can be pictured
 _k, _u = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("user32", use_last_error=True)
 _u.CreateDesktopW.restype = w.HANDLE
 _u.CreateDesktopW.argtypes = [w.LPCWSTR, w.LPCWSTR, w.LPVOID, w.DWORD, w.DWORD, w.LPVOID]
+
+
+def windows():
+    """Title, class and whether it shows, of every window on that desktop that has a title."""
+    found = []
+
+    @ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    def each(h, _):
+        title, kind = ctypes.create_unicode_buffer(200), ctypes.create_unicode_buffer(100)
+        _u.GetWindowTextW(h, title, 200)
+        _u.GetClassNameW(h, kind, 100)
+        if title.value:
+            found.append((title.value, kind.value, bool(_u.IsWindowVisible(h))))
+        return True
+
+    _u.EnumDesktopWindows(w.HANDLE(_desktop), each, 0)
+    return found
 
 
 class _Start(ctypes.Structure):
