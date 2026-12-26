@@ -62,7 +62,7 @@ if __name__ == "__main__":
     every = "--all" in sys.argv
     args = [a for a in sys.argv[1:] if a != "--all"]
     src = os.path.abspath(args[0])
-    cli = args[1] if len(args) > 1 else os.path.join(ROOT, "rust", "target", "release", "vrg-cli.exe")
+    cli = os.path.abspath(args[1]) if len(args) > 1 else os.path.join(ROOT, "rust", "target", "release", "vrg-cli.exe")
     box = tempfile.mkdtemp(prefix="vrg-parity-")
     try:
         for name in ("vrgallery.db", "vrgallery.db-wal"):

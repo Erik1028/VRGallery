@@ -3533,11 +3533,13 @@ dependencies = [
 name = "vrgallery"
 version = "3.0.0-alpha.1"
 dependencies = [
+ "image",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "vrg-core",
+ "windows",
 ]
 
 [[package]]

@@ -21,12 +21,14 @@ function monthLabel(day) {
 }
 
 class Grid {
-  constructor(scroll, canvas, { onOpen, onScroll }) {
-    Object.assign(this, { scroll, canvas, onOpen, onScroll });
+  constructor(scroll, canvas, on) {
+    Object.assign(this, { scroll, canvas }, on);     // onOpen, onScroll, onPick, onHeart, onDrag, onMenu
     this.rows = { ids: [], v: [], flags: [], rating: [], days: [] };
     this.level = 'all';
     this.want = 176;
     this.at = -1;              // the photo the keyboard is on
+    this.sel = new Set();      // the ids selected
+    this.pivot = -1;           // where a Shift selection starts
     this.live = new Map();     // index -> tile
     this.spare = [];
     this.heads = new Map();
@@ -35,8 +37,29 @@ class Grid {
     scroll.addEventListener('scroll', () => this.queue(), { passive: true });
     new ResizeObserver(() => this.resize()).observe(scroll);
     canvas.addEventListener('click', e => {
+      const h = e.target.closest('.pick');
+      if (h) return this.toggleAll(this.sections[h.section]);
       const t = e.target.closest('.tile');
-      if (t) this.onOpen(t.index);
+      if (!t) return this.clear();
+      if (e.target.className === 'f') this.onHeart(t.index);
+      else if (e.shiftKey) this.reach(t.index);
+      else if (e.ctrlKey || e.target.className === 'c' || this.sel.size || this.pickOnly) this.toggle(t.index);
+      else this.onOpen(t.index);
+    });
+    canvas.addEventListener('contextmenu', e => {
+      const t = e.target.closest('.tile');
+      if (!t) return;
+      const id = this.rows.ids[t.index];
+      if (!this.sel.has(id)) { this.clear(); this.point(t.index); }
+      this.onMenu(this.sel.size ? this.selected() : [id], e.clientX, e.clientY);
+    });
+    // the page's own drag stops here; Windows' takes over with the real files
+    canvas.addEventListener('dragstart', e => {
+      e.preventDefault();
+      const t = e.target.closest('.tile');
+      if (!t || this.pickOnly) return;
+      const id = this.rows.ids[t.index];
+      this.onDrag(this.sel.has(id) ? this.selected() : [id]);
     });
   }
 
@@ -46,9 +69,67 @@ class Grid {
     const at = keep && this.at >= 0 ? this.rows.ids[this.at] : null;
     this.rows = rows;
     this.at = at === null ? -1 : rows.ids.indexOf(at);
+    this.pivot = -1;
+    const had = this.sel.size;
+    if (!keep) this.sel.clear();
+    else if (had) { const here = new Set(rows.ids); for (const id of this.sel) if (!here.has(id)) this.sel.delete(id); }
     this.layout();
     if (anchor) this.restore(anchor); else this.scroll.scrollTop = 0;
     this.draw(true);
+    if (had) this.picked();
+  }
+
+  /** In the order they were taken. */
+  selected() { const l = this.rows.ids.filter(id => this.sel.has(id)); return localStorage.sort === 'asc' ? l : l.reverse(); }
+  picked() {
+    this.canvas.classList.toggle('picking', this.sel.size > 0);
+    for (const [i, t] of this.live) t.classList.toggle('sel', this.sel.has(this.rows.ids[i]));
+    this.onPick();
+  }
+  clear() { if (this.sel.size) { this.sel.clear(); this.picked(); } }
+  all() { this.sel = new Set(this.rows.ids); this.picked(); }
+  toggle(i) {
+    const id = this.rows.ids[i];
+    if (!this.sel.delete(id)) this.sel.add(id);
+    this.pivot = i;
+    this.point(i);
+    this.picked();
+  }
+  toggleAll({ first, n }) {
+    const ids = this.rows.ids.slice(first, first + n), on = !ids.every(id => this.sel.has(id));
+    for (const id of ids) if (on) this.sel.add(id); else this.sel.delete(id);
+    this.picked();
+  }
+  /** Shift: everything from the last photo touched to this one. */
+  reach(i) {
+    if (this.pivot < 0) this.pivot = this.at >= 0 ? this.at : i;
+    for (let k = Math.min(i, this.pivot); k <= Math.max(i, this.pivot); k++) this.sel.add(this.rows.ids[k]);
+    this.point(i);
+    this.picked();
+  }
+  /** The keyboard's place, without scrolling. */
+  point(i) {
+    this.live.get(this.at)?.classList.remove('at');
+    this.at = i;
+    this.live.get(i)?.classList.add('at');
+  }
+  /** Show a change at once; the library's own word follows a moment later. */
+  mark(ids, change) {
+    const set = new Set(ids);
+    this.rows.ids.forEach((id, i) => { if (set.has(id)) this.rows.flags[i] = change(this.rows.flags[i]); });
+    this.draw(true);
+  }
+  drop(ids) {
+    const gone = new Set(ids), r = this.rows, out = { ids: [], v: [], flags: [], rating: [], days: [] };
+    let i = 0;
+    for (const [d, n] of r.days) {
+      let left = 0;
+      for (const end = i + n; i < end; i++) if (!gone.has(r.ids[i])) { left++; for (const k of ['ids', 'v', 'flags', 'rating']) out[k].push(r[k][i]); }
+      if (left) out.days.push([d, left]);
+    }
+    const at = this.at;
+    this.show(out, true);
+    if (this.at < 0 && at >= 0 && out.ids.length) this.point(Math.min(at, out.ids.length - 1));
   }
 
   setLevel(level) { this.around(() => { this.level = level; }); }
@@ -195,10 +276,11 @@ class Grid {
 
     for (const [s, h] of this.heads) if (all || !heads.has(s)) { h.remove(); this.heads.delete(s); }
     for (const s of heads) if (!this.heads.has(s)) {
-      const sec = this.sections[s], h = document.createElement('div'), n = document.createElement('em');
+      const sec = this.sections[s], h = document.createElement('div'), n = document.createElement('em'), p = document.createElement('button');
       h.className = 'head';
       h.style.cssText = `transform:translateY(${sec.y}px);height:${this.headH}px;left:${this.pad + 4}px;right:${this.pad}px`;
-      h.append(sec.label, n);
+      p.className = 'pick'; p.textContent = 'Select'; p.section = s;
+      h.append(sec.label, p, n);
       n.textContent = sec.n.toLocaleString('en');
       this.canvas.append(h);
       this.heads.set(s, h);
@@ -215,8 +297,9 @@ class Grid {
     img.alt = '';
     img.onload = () => img.classList.add('in');
     t.img = img;
+    t.draggable = true;
     t.append(img);
-    for (const c of ['f', 'p', 'n']) { const b = document.createElement('i'); b.className = c; t.append(b); }
+    for (const c of ['f', 'p', 'n', 'c']) { const b = document.createElement('i'); b.className = c; t.append(b); }
     this.canvas.append(t);
     return t;
   }
@@ -225,7 +308,8 @@ class Grid {
     const { x, y } = this.place(i), f = this.rows.flags[i], src = this.src(i);
     t.index = i;
     t.style.cssText = `transform:translate(${x}px,${y}px);width:${this.tw}px;height:${this.th}px`;
-    t.className = 'tile' + (f & 1 ? ' fav' : '') + (f & 2 ? ' vid' : '') + (f & 4 ? ' new' : '') + (i === this.at ? ' at' : '');
+    t.className = 'tile' + (f & 1 ? ' fav' : '') + (f & 2 ? ' vid' : '') + (f & 4 ? ' new' : '') + (i === this.at ? ' at' : '') + (this.sel.has(this.rows.ids[i]) ? ' sel' : '');
+    t.dataset.stars = '★'.repeat(this.rows.rating[i]);
     if (t.src !== src) {
       t.src = src;
       t.img.classList.remove('in');
@@ -249,16 +333,20 @@ class Grid {
     if (t) t.classList.add('at');
   }
 
-  key(k) {
+  key(k, shift) {
     const n = this.rows.ids.length;
     if (!n) return false;
+    if (shift && this.pivot < 0) this.pivot = this.at;
+    const was = this.at;
     const page = Math.max(1, Math.floor(this.height / this.step)) * this.cols;
     const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -this.cols, ArrowDown: this.cols, PageUp: -page, PageDown: page }[k];
     if (k === 'Home') this.select(0);
     else if (k === 'End') this.select(n - 1);
     else if (by) this.select(this.at < 0 ? Math.max(0, this.indexAt(this.scroll.scrollTop)) : Math.min(n - 1, Math.max(0, this.at + by)));
-    else if (k === 'Enter' && this.at >= 0) this.onOpen(this.at);
+    else if (k === 'Enter' && this.at >= 0 && !this.pickOnly) this.onOpen(this.at);
+    else if (k === ' ' && this.at >= 0) this.toggle(this.at);
     else return false;
+    if (shift && this.at !== was) this.reach(this.at);
     return true;
   }
 

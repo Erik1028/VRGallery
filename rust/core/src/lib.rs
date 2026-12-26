@@ -1,14 +1,16 @@
 //! VR Gallery's library, without a window.
 //!
-//! Stage 1 of the Rust rewrite only READS: the database is copied to a temporary folder and
-//! the copy is what gets opened, because even a read-only SQLite connection leaves -wal and
-//! -shm files next to a WAL database. Nothing in this crate writes into the library's folder.
+//! Reading works on a private copy of the database, so it never holds up the Python app or
+//! leaves files behind. Only write.rs changes the library, and only after backing it up.
 
 pub mod library;
 pub mod meta;
 pub mod query;
 pub mod scan;
+pub mod sig;
 pub mod thumbs;
+pub mod write;
 
 pub use library::{Album, Library, Photo, Settings};
 pub use query::Filter;
+pub use write::Writer;

@@ -1,0 +1,206 @@
+"""Change things in the real window with real clicks and keys, and look in the database: python edit.py <vrgallery.exe> <pictures folder>
+
+Works on a little library of its own, made with the Python app's database code, in a temporary
+folder; "recycled" photos go to a folder there and never to the Recycle Bin. Needs aiohttp.
+"""
+import asyncio
+import json
+import os
+import shutil
+import sqlite3
+import struct
+import sys
+import tempfile
+import time
+import zlib
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+from page import READY, SEEN, check, finish, window
+
+EXE, OUT = (os.path.abspath(a) for a in sys.argv[1:3])
+TOP = tempfile.mkdtemp(prefix="vrg-edit-")
+LIB, PICS, BIN = (os.path.join(TOP, d) for d in ("lib", "pics", "bin"))
+
+
+def png(path, left, right):
+    w, h = 960, 540
+    row = b"\0" + bytes(left) * (w // 2) + bytes(right) * (w // 2)
+    chunk = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(row * h, 1)) + chunk(b"IEND", b""))
+
+
+def library():
+    for d in (LIB, PICS, BIN):
+        os.makedirs(d)
+    from vrgallery import paths
+    paths.set_appdir(LIB)
+    from vrgallery.db import Database
+    db = Database(os.path.join(LIB, "vrgallery.db"))
+    items = []
+    for i in range(24):
+        day, name = f"2026-08-{1 + i // 6:02d}", f"VRChat_2026-08-{1 + i // 6:02d}_12-{i:02d}-00.000_960x540.png"
+        p = os.path.join(PICS, name)
+        png(p, (40 + i * 8, 120, 200 - i * 6), (220 - i * 7, 60 + i * 5, 90))
+        st = os.stat(p)
+        items.append(dict(path=p, folder=PICS, filename=name, taken_at=f"{day}T12:{i:02d}:00.000", day=day, filesize=st.st_size, mtime=st.st_mtime))
+    db.upsert_photos(items)
+    for pid in range(1, 25):
+        db.set_deep(pid, 960, 540, 100.0, None)
+        db.set_meta_photo(pid, {"world_id": "wrld_a", "world_name": "The Test World", "source": "vrcx", "players": [("Sable", "usr_1"), ("Willow", "usr_2")]})
+    db.close()
+    with open(os.path.join(LIB, "config.json"), "w", encoding="utf-8") as f:
+        json.dump({"folders": [PICS], "self_names": ["Me"], "onboarded": True}, f)
+
+
+def sql(q, *a):
+    db = sqlite3.connect(os.path.join(LIB, "vrgallery.db"))
+    try:
+        return db.execute(q, a).fetchall()
+    finally:
+        db.close()
+
+
+async def main():
+    library()
+    t0 = time.monotonic()
+    tile = "grid.live.get({})".format
+    async with window(EXE, ["--data-dir", LIB, "--bin", BIN], OUT, 9345) as page:
+        async def becomes(name, q, want, *a):
+            for _ in range(60):
+                got = sql(q, *a)
+                if got == want:
+                    break
+                await asyncio.sleep(.05)
+            check(name, got == want, "" if got == want else f"{got} and not {want}")
+
+        await page.until(READY)
+        await page.js("localStorage.sort = 'desc'; go({}); grid.setSize(195); level('days')")
+        await page.until(SEEN)
+        # newest first: tile 0 is photo 24, tile 1 is 23 ...
+        await page.click(tile(0), ctrl=True)
+        await page.click(tile(3), shift=True)
+        check("Ctrl and Shift select", await page.js("grid.selected()") == [21, 22, 23, 24], str(await page.js("grid.selected()")))
+        await page.click(tile(1))
+        check("a plain click then only selects", await page.js("viewer.closed() && grid.selected().join()") == "21,22,24")
+        await page.until("document.querySelector('#selbar b').textContent.includes('·')")
+        await page.picture("5-selection")
+        await page.key("f")
+        await becomes("F makes them favorites", "SELECT id FROM photos WHERE favorite=1 ORDER BY id", [(21,), (22,), (24,)])
+        check("the sidebar follows", await page.until("info.favorites === 3") is not None)
+        await page.key("4")
+        await becomes("4 gives four stars", "SELECT id, rating FROM photos WHERE rating>0 ORDER BY id", [(21, 4), (22, 4), (24, 4)])
+        check("the selection stays through it", await page.js("grid.sel.size") == 3)
+        check("the database was backed up first", os.listdir(os.path.join(LIB, "backups")) == [time.strftime("vrgallery-%Y-%m-%d.db")])
+
+        await page.click("document.querySelector('#selbar button[title^=\"Add to album\"]')")
+        await page.until("pop.shown")
+        await page.click("[...document.querySelectorAll('#menu button')].at(-1)")
+        await page.until("document.querySelector('dialog input')")
+        await page.call("Input.insertText", text="Őszi képek")
+        await page.key("Enter")
+        await becomes("a new album with them", "SELECT a.name, COUNT(*) FROM albums a JOIN album_photos ap ON ap.album_id=a.id GROUP BY a.id", [("Őszi képek", 3)])
+        await page.until("info.albums.length === 1")
+        await page.key("Escape")
+        check("Esc clears the selection", await page.js("grid.sel.size") == 0 and await page.js("document.getElementById('selbar').hidden"))
+
+        await page.click(tile(5), button="right")
+        await page.until("pop.shown")
+        await page.picture("6-menu")
+        check("the menu knows the photo", "The Test World" in await page.js("pop.el.textContent"))
+        await page.key("Escape")
+        await page.click(tile(5) + ".querySelector('.f')")
+        await becomes("the heart on a tile", "SELECT favorite FROM photos WHERE id=19", [(1,)])
+
+        # the bin and back
+        await page.click(tile(0), ctrl=True)
+        await page.click(tile(1), ctrl=True)
+        await page.key("Delete")
+        await page.until("document.querySelector('dialog')")
+        await page.picture("7-question")
+        await page.key("Escape")
+        await asyncio.sleep(.3)
+        check("Esc in the question changes nothing", len(os.listdir(BIN)) == 0 and await page.js("grid.sel.size") == 2)
+        await page.key("Delete")
+        await page.until("document.querySelector('dialog')")
+        await page.key("Enter")
+        await becomes("Del and Enter move them to the bin", "SELECT id, missing, deleted_at IS NOT NULL FROM photos WHERE missing=1 ORDER BY id", [(23, 1, 1), (24, 1, 1)])
+        check("the files went", len(os.listdir(BIN)) == 2 and len(os.listdir(PICS)) == 22)
+        await page.until("info.deleted === 2")
+        check("the grid closes up", await page.js("grid.rows.ids.length") == 22 and await page.js("grid.rows.days.map(d => d[1]).join()") == "4,6,6,6")
+        await asyncio.sleep(2.5)
+        check("and they do not come back by themselves", await page.js("grid.rows.ids.length") == 22)
+        await page.js("go({ deleted: true })")
+        check("Recently deleted has both, with pictures", await page.until("grid.pickOnly && grid.rows.ids.length === 2 && " + SEEN) is not None)
+        await page.click(tile(0))
+        check("there a click selects", await page.js("viewer.closed() && grid.sel.size") == 1)
+        await page.picture("8-deleted")
+        await page.js("go({})")
+        await page.until("[...document.querySelectorAll('.toast button')].some(b => b.textContent === 'Undo')")
+        await page.click("[...document.querySelectorAll('.toast button')].find(b => b.textContent === 'Undo')")
+        await becomes("Undo brings them back", "SELECT COUNT(*), SUM(missing), SUM(favorite) FROM photos", [(24, 0, 4)])
+        check("the files too", len(os.listdir(BIN)) == 0 and await page.until("grid.rows.ids.length === 24") is not None)
+
+        # one photo, large
+        await page.js("grid.clear()")
+        await page.click(tile(2))
+        await page.until("!viewer.closed() && viewer.full.complete && viewer.full.naturalWidth > 0")
+        await page.key("t")
+        check("T starts naming", await page.js("viewer.naming"))
+        r = await page.js("(() => { const r = viewer.boxes.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()")
+        at = lambda fx, fy: (r[0] + r[2] * fx, r[1] + r[3] * fy)
+
+        async def draw(a, b):
+            await page.mouse("Moved", *at(*a))
+            await page.mouse("Pressed", *at(*a))
+            for k in range(1, 6):
+                await page.mouse("Moved", *at(a[0] + (b[0] - a[0]) * k / 5, a[1] + (b[1] - a[1]) * k / 5))
+            await page.mouse("Released", *at(*b))
+        await draw((.2, .3), (.4, .7))
+        await page.until("pop.shown")
+        check("it asks who, people who were there first", "Sable" in await page.js("pop.el.querySelector('button').textContent"), await page.js("pop.el.textContent"))
+        await page.picture("9-naming")
+        await page.click("pop.el.querySelector('button')")
+        await becomes("the name is kept", "SELECT photo_id, name, round(x,2), round(y,2), round(w,2), round(h,2), length(sig) FROM photo_tags", [(22, "Sable", .2, .3, .2, .4, 192)])
+        await page.until("viewer.photo.tags.length === 1")
+        await draw((.6, .3), (.8, .7))
+        await page.until("pop.shown")
+        await page.key("Escape")
+        await asyncio.sleep(.3)
+        check("Esc at the question drops the box", await page.js("viewer.boxes.children.length") == 1 and len(sql("SELECT 1 FROM photo_tags")) == 1)
+        await page.key("Escape")
+        check("Esc again ends naming, not the viewer", await page.js("!viewer.naming && !viewer.closed()"))
+        await page.click(at(.3, .5))
+        await page.until("pop.shown")
+        await page.click("[...pop.el.querySelectorAll('button')].at(-1)")
+        await becomes("a click on the name can remove it", "SELECT COUNT(*) FROM photo_tags", [(0,)])
+        await page.key("2")
+        await becomes("2 on a large photo", "SELECT rating FROM photos WHERE id=22", [(2,)])
+        check("the panel follows", await page.until("viewer.info.querySelectorAll('.rate .on').length === 2") is not None)
+        await page.key("Delete")
+        await page.until("document.querySelector('dialog')")
+        await page.key("Enter")
+        check("after Del the next photo is there", await page.until("!viewer.closed() && viewer.id === 21") is not None)
+        await page.key("Escape")
+
+        # albums
+        await page.click("document.querySelector('#albums button')", button="right")
+        await page.until("pop.shown")
+        await page.click("pop.el.querySelector('.danger')")
+        await page.until("document.querySelector('dialog')")
+        await page.key("Enter")
+        await becomes("an album can be deleted", "SELECT (SELECT COUNT(*) FROM albums), (SELECT COUNT(*) FROM album_photos), (SELECT COUNT(*) FROM photos)", [(0, 0, 24)])
+        await page.click("[...document.querySelectorAll('.toast button')].at(-1)")
+        await becomes("and undone", "SELECT a.name, COUNT(*) FROM albums a JOIN album_photos ap ON ap.album_id=a.id GROUP BY a.id", [("Őszi képek", 3)])
+
+    # the Python app opens it afterwards as if nothing happened
+    from vrgallery.db import Database, PhotoFilter
+    db = Database(os.path.join(LIB, "vrgallery.db"))
+    check("the Python app reads it back", len(db.query_photos(PhotoFilter())) == 23 and [a["cnt"] for a in db.albums()] == [3]
+          and len(db.recently_deleted()) == 1 and db._conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok")
+    db.close()
+    shutil.rmtree(TOP, ignore_errors=True)
+    finish(t0)
+
+
+asyncio.run(main())

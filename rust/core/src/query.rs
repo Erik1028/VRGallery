@@ -22,6 +22,8 @@ pub struct Filter {
     /// "", "photo" or "video"
     pub media: String,
     pub sort_asc: bool,
+    /// What the app moved to the Recycle Bin instead, the latest first.
+    pub deleted: bool,
 }
 
 /// SQLite's LIKE '%needle%': upper and lower case are the same for ASCII letters only.
@@ -41,7 +43,7 @@ impl Library {
         };
         let keep = |p: &&Photo| -> bool {
             let is = |want: &str, have: &str| want.is_empty() || want == have;
-            !p.missing
+            (if f.deleted { p.in_bin() } else { !p.missing })
                 && (!f.favorites || p.favorite)
                 && is(&f.world_id, &p.world_id)
                 && is(&f.day, &p.day)
@@ -68,7 +70,11 @@ impl Library {
                     || contains(&p.name, &f.text)
                     || p.players.iter().chain(&p.tags).any(|&n| named[n as usize]))
         };
-        if f.sort_asc {
+        if f.deleted {
+            let mut l: Vec<&Photo> = self.photos.iter().rev().filter(keep).collect();
+            l.sort_by(|a, b| b.deleted.cmp(&a.deleted));
+            l
+        } else if f.sort_asc {
             self.photos.iter().filter(keep).collect()
         } else {
             self.photos.iter().rev().filter(keep).collect()

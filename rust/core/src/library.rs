@@ -28,6 +28,8 @@ pub struct Settings {
     pub palette: String,
     pub thumb_px: u32,
     pub sort_desc: bool,
+    /// Copying one photo: at most this many pixels a side; 0 leaves it as it is.
+    pub copy_px: u32,
 }
 
 impl Settings {
@@ -52,6 +54,7 @@ impl Settings {
             palette: v["palette"].as_str().unwrap_or("midnight").to_owned(),
             thumb_px: v["thumb_px"].as_u64().unwrap_or(176).clamp(100, 480) as u32,
             sort_desc: v["sort_desc"].as_bool().unwrap_or(true),
+            copy_px: if v["copy_mode"] == "original" { 0 } else { v["copy_max_px"].as_u64().unwrap_or(2560).clamp(64, 16384) as u32 },
         }
     }
 }
@@ -82,8 +85,18 @@ pub struct Photo {
     /// Indexes into Library::names.
     pub players: Vec<u32>,
     pub tags: Vec<u32>,
+    /// Where each of `tags` is: x, y, width, height in fractions of the picture.
+    pub frames: Vec<[f64; 4]>,
     pub albums: Vec<i64>,
     pub missing: bool,
+    /// When the app put it in the Recycle Bin.
+    pub deleted: String,
+}
+
+impl Photo {
+    pub fn in_bin(&self) -> bool {
+        self.missing && !self.deleted.is_empty()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -159,6 +172,10 @@ impl Library {
         for p in self.visible() {
             (p.id, p.favorite, p.rating, p.size, p.mtime as i64, &p.world, &p.avatar).hash(&mut h);
             (&p.instance, &p.players, &p.tags, &p.albums).hash(&mut h);
+            p.frames.iter().flatten().for_each(|v| v.to_bits().hash(&mut h));
+        }
+        for p in self.photos.iter().filter(|p| p.in_bin()) {
+            (p.id, &p.deleted).hash(&mut h);
         }
         for a in &self.albums {
             (a.id, &a.name).hash(&mut h);
@@ -238,7 +255,7 @@ fn read(db: &Connection) -> rusqlite::Result<Library> {
     let mut q = db.prepare(
         "SELECT id, path, filename, taken_at, day, width, height, filesize, mtime, world_id, world_name, \
          meta_source, favorite, rating, avatar_name, session_id, instance_type, region, is_video, \
-         author_name, missing FROM photos",
+         author_name, missing, deleted_at FROM photos",
     )?;
     let mut rows = q.query([])?;
     while let Some(r) = rows.next()? {
@@ -264,6 +281,7 @@ fn read(db: &Connection) -> rusqlite::Result<Library> {
             video: int(r, 18)? == 1,
             author: text(r, 19)?,
             missing: int(r, 20)? != 0,
+            deleted: text(r, 21)?,
             ..Default::default()
         });
     }
@@ -271,7 +289,7 @@ fn read(db: &Connection) -> rusqlite::Result<Library> {
 
     for (sql, tags) in [
         ("SELECT photo_id, name FROM photo_players ORDER BY rowid", false),
-        ("SELECT photo_id, name FROM photo_tags ORDER BY id", true),
+        ("SELECT photo_id, name, x, y, w, h FROM photo_tags ORDER BY id", true),
     ] {
         let mut q = db.prepare(sql)?;
         let mut rows = q.query([])?;
@@ -280,7 +298,16 @@ fn read(db: &Connection) -> rusqlite::Result<Library> {
             if let Some(&i) = lib.by_id.get(&pid) {
                 let n = lib.name_id(&name);
                 let p = &mut lib.photos[i];
-                if tags { &mut p.tags } else { &mut p.players }.push(n);
+                if tags {
+                    let mut frame = [0.0; 4];
+                    for (k, v) in frame.iter_mut().enumerate() {
+                        *v = r.get::<_, Option<f64>>(k + 2)?.unwrap_or(0.0);
+                    }
+                    p.tags.push(n);
+                    p.frames.push(frame);
+                } else {
+                    p.players.push(n);
+                }
             }
         }
     }
@@ -319,9 +346,11 @@ pub(crate) mod tests {
               missing INTEGER DEFAULT 0, avatar_name TEXT, session_id INTEGER, instance_type TEXT, region TEXT,
               rating INTEGER DEFAULT 0, is_video INTEGER DEFAULT 0, deleted_at TEXT, author_name TEXT, author_id TEXT);
             CREATE TABLE photo_players(photo_id INTEGER, name TEXT, user_id TEXT, PRIMARY KEY(photo_id, name));
-            CREATE TABLE photo_tags(id INTEGER PRIMARY KEY, photo_id INTEGER, name TEXT, x REAL, y REAL);
-            CREATE TABLE albums(id INTEGER PRIMARY KEY, name TEXT);
-            CREATE TABLE album_photos(album_id INTEGER, photo_id INTEGER, added_at TEXT);
+            CREATE TABLE photo_tags(id INTEGER PRIMARY KEY, photo_id INTEGER, name TEXT, x REAL, y REAL, w REAL, h REAL,
+              created_at TEXT, sig BLOB);
+            CREATE UNIQUE INDEX idx_tags_uniq ON photo_tags(photo_id, name);
+            CREATE TABLE albums(id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, created_at TEXT);
+            CREATE TABLE album_photos(album_id INTEGER, photo_id INTEGER, added_at TEXT, PRIMARY KEY(album_id, photo_id));
             INSERT INTO photos(id, path, filename, taken_at, day, mtime, filesize, world_id, world_name, favorite,
               avatar_name, session_id, instance_type, rating, is_video, missing) VALUES
              (1,'C:\p\a.png','a.png','2026-08-01T10:00:00.000','2026-08-01',5,10,'wrld_1','The Black Cat',1,'Fox',7,'friends+',4,0,0),
@@ -329,8 +358,8 @@ pub(crate) mod tests {
              (3,'C:\p\c.mp4','c.mp4','2026-08-02T11:00:00.000','2026-08-02',5,10,NULL,NULL,0,NULL,NULL,'',0,1,0),
              (4,'C:\p\gone.png','gone.png','2026-08-03T10:00:00.000','2026-08-03',5,10,'wrld_1','The Black Cat',1,NULL,NULL,NULL,5,0,1);
             INSERT INTO photo_players VALUES (1,'Sable','usr_1'),(1,'Árvíz','usr_2'),(2,'Sable','usr_1');
-            INSERT INTO photo_tags VALUES (1,3,'Willow',0.1,0.1);
-            INSERT INTO albums VALUES (1,'zoo'),(2,'Best');
+            INSERT INTO photo_tags(photo_id, name, x, y) VALUES (3,'Willow',0.1,0.1);
+            INSERT INTO albums(id, name) VALUES (1,'zoo'),(2,'Best');
             INSERT INTO album_photos VALUES (2,2,''),(2,4,'');
             "#,
         )

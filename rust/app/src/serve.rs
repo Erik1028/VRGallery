@@ -68,7 +68,9 @@ pub fn answer(g: &Gallery, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let lib = g.lib();
     let path = request.uri().path();
     let photo = |id: &str| id.parse().ok().and_then(|id: i64| lib.photo(id)).filter(|p| !p.missing);
-    if let Some(p) = path.strip_prefix("/t/").and_then(photo) {
+    // a photo in the Recycle Bin still has its thumbnail
+    let binned = |id: &str| id.parse().ok().and_then(|id: i64| lib.photo(id)).filter(|p| p.in_bin());
+    if let Some(p) = path.strip_prefix("/t/").and_then(|id| photo(id).or_else(|| binned(id))) {
         return match g.thumbs.get(p) {
             Some(jpeg) => Response::builder()
                 .header(header::CONTENT_TYPE, "image/jpeg")

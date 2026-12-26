@@ -6,7 +6,10 @@ const ACCENTS = { vrblue: ['#3d8bff', '#5ad4ff'], green: ['#34d97a', '#8ae05e'],
 
 let info = null, filter = {}, asked = 0;
 const isMe = name => !!info && info.self_names.includes(name);
-const grid = new Grid($('scroll'), $('canvas'), { onOpen: i => { grid.select(i); viewer.open(i); }, onScroll: top => rail.follow(top) });
+const grid = new Grid($('scroll'), $('canvas'), {
+  onOpen: i => { grid.select(i); viewer.open(i); }, onScroll: top => rail.follow(top), onPick: () => act.bar(),
+  onHeart: i => act.favorite([grid.rows.ids[i]]), onDrag: ids => act.drag(ids), onMenu: (ids, x, y) => act.menu(ids, x, y),
+});
 const rail = new Rail($('rail'), grid, $('body'));
 const viewer = new Viewer($('view'), { call: invoke, grid, isMe, onFilter: f => go(f) });
 
@@ -21,6 +24,8 @@ async function load(keep) {
   const turn = ++asked, { label, ...f } = filter;
   const rows = await invoke('query', { filter: { ...f, sort_asc: localStorage.sort === 'asc' } });
   if (turn !== asked) return;
+  grid.pickOnly = !!filter.deleted;           // the files are in the bin: nothing to open
+  $('canvas').classList.toggle('binned', !!filter.deleted);
   grid.show(rows, keep);
   rail.build();
   viewer.moved();
@@ -30,7 +35,7 @@ async function load(keep) {
 function head() {
   const a = info.albums.find(x => x.id === filter.album_id);
   const main = !filter.world_id && !filter.person && !filter.avatar;
-  $('title').textContent = a ? a.name : filter.favorites ? 'Favorites' : filter.media === 'video' ? 'Videos' : 'Photos';
+  $('title').textContent = a ? a.name : filter.deleted ? 'Recently deleted' : filter.favorites ? 'Favorites' : filter.media === 'video' ? 'Videos' : 'Photos';
   for (const b of document.querySelectorAll('nav button')) b.classList.toggle('on', main && b.is());
   const c = $('chips');
   c.replaceChildren();
@@ -51,13 +56,18 @@ function head() {
 }
 
 function nav(box, items) {
-  box.replaceChildren(...items.map(([icon, text, count, f, is]) => {
+  // the same list with other numbers: the buttons stay, one may be under the pointer
+  const same = JSON.stringify(items.map(([icon, text, , f]) => [icon, text, f]));
+  if (box.same === same) return items.forEach(([, , count], i) => { box.children[i].lastChild.textContent = count.toLocaleString('en'); });
+  box.same = same;
+  box.replaceChildren(...items.map(([icon, text, count, f, is, menu]) => {
     const b = document.createElement('button'), s = document.createElement('span'), n = document.createElement('em');
     b.innerHTML = `<svg class="i" viewBox="0 0 24 24"><use href="#i-${icon}"/></svg>`;
     s.textContent = text; n.textContent = count.toLocaleString('en');
     b.append(s, n);
     b.is = is;
     b.onclick = () => go(f);
+    if (menu) b.oncontextmenu = e => menu(e.clientX, e.clientY);
     return b;
   }));
 }
@@ -68,12 +78,14 @@ async function refresh(keep) {
   root.style.setProperty('--a', a); root.style.setProperty('--b', b);
   root.dataset.palette = info.palette;
   nav($('nav'), [
-    ['photos', 'Photos', info.photos, {}, () => !filter.favorites && !filter.album_id && !filter.media],
+    ['photos', 'Photos', info.photos, {}, () => !filter.favorites && !filter.album_id && !filter.media && !filter.deleted],
     ['heart', 'Favorites', info.favorites, { favorites: true }, () => !!filter.favorites],
     ...(info.videos ? [['video', 'Videos', info.videos, { media: 'video' }, () => filter.media === 'video']] : []),
+    ...(info.deleted ? [['trash', 'Recently deleted', info.deleted, { deleted: true }, () => !!filter.deleted]] : []),
   ]);
-  nav($('albums'), info.albums.map(x => ['album', x.name, x.count, { album_id: x.id }, () => filter.album_id === x.id]));
-  $('albumcap').hidden = !info.albums.length;
+  nav($('albums'), info.albums.map(x => ['album', x.name, x.count, { album_id: x.id }, () => filter.album_id === x.id, (px, py) => act.albumMenu(x, px, py)]));
+  // looking at an album that is gone, or at the last thing in the bin
+  if ((filter.album_id && !info.albums.some(x => x.id === filter.album_id)) || (filter.deleted && !info.deleted)) filter = {};
   $('total').textContent = `${info.photos.toLocaleString('en')} photos · ${humanSize(info.bytes)}`;
   $('version').textContent = `Rust preview ${info.version}`;
   if (!keep) {
@@ -112,28 +124,37 @@ $('search').oninput = e => {
   const text = e.target.value.trim();
   typing = setTimeout(() => { filter = { ...filter, text }; load(false); }, 110);
 };
+$('album-new').onclick = () => act.newAlbum(grid.selected());
+$('sel-off').onclick = () => grid.clear();
 $('w-min').onclick = () => win.minimize();
 $('w-max').onclick = () => win.toggleMaximize();
 $('w-close').onclick = () => win.close();
 
 addEventListener('keydown', e => {
-  if (!viewer.closed()) { if (!e.ctrlKey && !e.altKey && viewer.key(e)) e.preventDefault(); return; }
+  if (document.querySelector('dialog[open]')) return;
+  if (pop.shown) return pop.key(e);
+  if (!viewer.closed()) { if (act.key(e) || (!e.ctrlKey && !e.altKey && viewer.key(e))) e.preventDefault(); return; }
   if (e.ctrlKey && e.key === 'f') { e.preventDefault(); $('search').select(); return; }
   if (e.target === $('search')) {
     if (e.key === 'Escape') { if (filter.text) go({ ...filter, text: '' }); $('scroll').focus(); }
     if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); $('scroll').focus(); grid.select(Math.max(0, grid.at)); }
     return;
   }
+  if (e.key === 'Escape' && grid.sel.size) return grid.clear();
   if (e.key === 'Escape' && (filter.label || filter.text)) return go({});
   if (e.target.tagName === 'INPUT' || (e.key === 'Enter' && e.target.tagName === 'BUTTON')) return;
-  if (!e.ctrlKey && !e.altKey && grid.key(e.key)) e.preventDefault();
+  if (e.key === ' ' && e.target.tagName === 'BUTTON') return;
+  if (e.ctrlKey && e.key === 'a') { e.preventDefault(); return grid.all(); }
+  if (act.key(e) || (!e.ctrlKey && !e.altKey && grid.key(e.key, e.shiftKey))) e.preventDefault();
 });
 addEventListener('wheel', e => {
   if (!e.ctrlKey) return;
   e.preventDefault();                       // Ctrl + wheel sizes the photos, not the page
   if (viewer.closed()) { const s = $('size'); s.value = +s.value * Math.exp(-e.deltaY * 0.0012); s.oninput({ target: s }); }
 }, { passive: false });
-addEventListener('contextmenu', e => { if (e.target !== $('search')) e.preventDefault(); });
+addEventListener('contextmenu', e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
+// a photo dropped back on the window must not replace the page
+for (const x of ['dragover', 'drop']) addEventListener(x, e => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'none'; });
 
 /** --bench: a steady scroll, then a fast one; how long each frame took. */
 async function bench() {

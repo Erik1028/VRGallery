@@ -4,6 +4,7 @@
 //!   vrg-cli <library folder> thumbs                               -> how many thumbnails are found by name
 //!   vrg-cli <library folder> scan                                 -> what the disk adds and takes away
 //!   vrg-cli <library folder> meta                                 -> per photo, what its file says
+//!   vrg-cli <library folder> sigs                                 -> are our colour fingerprints the stored ones?
 
 use std::{io::BufRead, path::Path, time::Instant};
 use vrg_core::{library::Settings, meta, scan, thumbs::Thumbs, Filter, Library};
@@ -11,7 +12,7 @@ use vrg_core::{library::Settings, meta, scan, thumbs::Thumbs, Filter, Library};
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [dir, what] = args.as_slice() else {
-        eprintln!("vrg-cli <library folder> queries|thumbs|scan|meta");
+        eprintln!("vrg-cli <library folder> queries|thumbs|scan|meta|sigs");
         std::process::exit(2);
     };
     let dir = Path::new(dir);
@@ -60,7 +61,47 @@ fn main() {
                 println!("{}", serde_json::json!([p.id, m.source, m.world_id, m.world, m.instance, m.region, m.author, m.players, m.width, m.height, meta::shot_time(&p.name)]));
             }
         }
-        _ => eprintln!("queries, thumbs, scan or meta"),
+        "sigs" => sigs(dir, &lib),
+        _ => eprintln!("queries, thumbs, scan, meta or sigs"),
     }
     eprintln!("{what} in {:.0?}", t.elapsed());
+}
+
+/// Every named box again, from the photo: how far from the stored fingerprint, and whose name it finds
+/// when its own photo is left out.
+fn sigs(dir: &Path, lib: &Library) {
+    use std::{collections::HashMap, sync::Mutex};
+    use vrg_core::{sig, Writer};
+    let stored = Writer::new(dir).signatures().unwrap();
+    let all: Vec<&Vec<u8>> = stored.values().flatten().collect();
+    let todo: Vec<_> = lib.visible().filter(|p| !p.video && !p.tags.is_empty()).collect();
+    let (next, out) = (std::sync::atomic::AtomicUsize::new(0), Mutex::new(Vec::new()));
+    std::thread::scope(|s| {
+        for _ in 0..6 {
+            s.spawn(|| while let Some(p) = todo.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                let Ok(img) = image::open(&p.path) else { continue };
+                let img = img.to_rgb8();
+                for (n, f) in p.tags.iter().zip(&p.frames) {
+                    let Some(ours) = sig::signature(&img, *f) else { continue };
+                    let name = lib.names[*n as usize].as_str();
+                    let Some(own) = stored.get(name).and_then(|l| l.iter().min_by_key(|s| sig::distance(&ours, s))) else { continue };
+                    let nearest_other = all.iter().filter(|s| ***s != *own).map(|s| sig::distance(&ours, s)).min().unwrap_or(0);
+                    let rest: HashMap<&str, Vec<Vec<u8>>> = stored.iter().map(|(k, l)| (k.as_str(), l.iter().filter(|s| *s != own).cloned().collect())).collect();
+                    let there: Vec<&str> = p.players.iter().map(|&n| lib.names[n as usize].as_str()).collect();
+                    let guess = sig::suggest(&ours, rest.iter().filter(|(k, l)| !l.is_empty() && (there.is_empty() || there.contains(k))).map(|(k, l)| (*k, l)));
+                    out.lock().unwrap().push((sig::distance(&ours, own), nearest_other, guess.map(|(g, sure)| (g == name, sure))));
+                }
+            });
+        }
+    });
+    let mut l = out.into_inner().unwrap();
+    l.sort_by_key(|x| x.0);
+    let n = l.len().max(1);
+    println!("{} boxes; distance to their own stored fingerprint: median {}, 95% {}, worst {}", l.len(), l[n / 2].0, l[n * 95 / 100].0, l[n - 1].0);
+    let mut others: Vec<u32> = l.iter().map(|x| x.1).collect();
+    others.sort();
+    println!("distance to the nearest other one: median {}", others[n / 2]);
+    let sure = l.iter().filter(|x| x.2.is_some_and(|g| g.1)).count();
+    let right = l.iter().filter(|x| x.2 == Some((true, true))).count();
+    println!("speaks for {:.0}% of them and is right {:.0}% of the time", 100.0 * sure as f64 / n as f64, 100.0 * right as f64 / sure.max(1) as f64);
 }
