@@ -107,7 +107,7 @@ pub fn write_sidecar(photo: &Path, f: &Facts) -> std::io::Result<()> {
     }
     let part = photo.with_extension("xmp.part");
     fs::write(&part, xmp(f))?;
-    fs::rename(&part, &to).inspect_err(|_| drop(fs::remove_file(&part)))
+    crate::named(&part, &to).inspect_err(|_| drop(fs::remove_file(&part)))
 }
 
 #[cfg(test)]

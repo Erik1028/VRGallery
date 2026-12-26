@@ -25,12 +25,13 @@ const pages = {
     setTimeout(() => this.el.classList.remove('come'), 300);
   },
   /** The same page with what is known now. */
-  async fill(top = this.el.scrollTop) {
+  async fill(top) {
     const p = this.now, { data, v } = p.kind === 'settings' ? { data: await invoke('settings') } : await invoke('page', { kind: p.kind, arg: p.arg });
     // not under the fingers of someone typing a setting
     if (this.now !== p || (p.kind === 'settings' && this.el.contains(document.activeElement) && document.activeElement.type === 'text' && !document.activeElement.readOnly)) return;
     this.v = v;
     this.data = data;
+    top ??= this.el.scrollTop;            // where it is now, not where it was when we asked
     this.el.replaceChildren(...(data ? this[p.kind](data) : [this.none('Nobody by that name is in the library', '')]).filter(Boolean));
     this.el.scrollTop = top;
   },
@@ -273,7 +274,7 @@ const pages = {
       const r = make('div', 'set'), t = make('div');
       t.append(make('b', '', name));
       if (note) t.append(make('p', '', note));
-      r.append(t, ...on);
+      r.append(t, ...on.filter(Boolean));
       return r;
     };
     const btn = (text, act) => { const b = make('button', 'btn', text); b.onclick = act; b.disabled = s.locked; return b; };
@@ -332,6 +333,12 @@ const pages = {
     Object.assign(quality, { type: 'range', min: 60, max: 100, value: s.jpeg_quality, disabled: s.locked, oninput: () => { q.textContent = quality.value; }, onchange: () => set('jpeg_quality', +quality.value) });
     const slider = make('div', 'slide');
     slider.append(quality, q);
+    const { dir: safe } = s.backup, saved = row(safe || 'No folder yet', 'Best on another drive.',
+      btn(safe ? 'Another folder…' : 'Choose a folder…', async () => { const f = await run('pick_folder'); if (f) set('backup_dir', f); }),
+      safe && Object.assign(make('button', 'btn main', 'Back up now'), { onclick: () => act.backup(safe) }));
+    if (safe) invoke('backup_last', { to: safe }).then(l => {
+      saved.querySelector('p').textContent = l ? `Last backup: ${whenLabel(l[0])}${l[1] ? `. ${many(l[1])} could not be copied then.` : ''}` : 'No backup there yet.';
+    });
     const locked = make('div', 'note', 'The old VR Gallery is open. The two share these settings, so they can only be changed here once it is closed, in the tray too.');
     return [s.locked && locked,
       card('Photo folders', ...s.folders.map(f => {
@@ -359,6 +366,12 @@ const pages = {
         s.frame.dir && row('Then run', 'What puts the folder online, for example: git add -A && git commit -m frame && git push. Leave it empty if the folder syncs by itself.'),
         s.frame.dir && wide(typed(s.frame.cmd, 'frame_publish_cmd', 'Nothing')),
         s.frame.dir && flip('With a caption', '', s.frame.captioned, 'frame_captioned')),
+      card('Backup',
+        row('Copy the photos to another drive', 'What is missing there is added, with the albums, favorites and names. No photo there is ever deleted or replaced.'),
+        saved,
+        flip('Check every copy', 'Each one is read back from the drive and compared. Slower, and the surest.', s.backup.check, 'backup_verify_hash')),
+      card('Headset', row('Photos taken on the headset itself', 'VRChat keeps them on it when it runs without a PC. Connect it with a USB cable, with USB debugging on, and the new ones are copied here.',
+        Object.assign(make('button', 'btn', 'Look for photos'), { onclick: () => act.headset() }))),
       card('You', row('Your names in VRChat', 'Kept off the People page. New ones are learned from VRChat’s logs.', names)),
       card('Phone',
         flip('Let my phone browse the library over Wi‑Fi', 'On your home network, while VR Gallery runs. If Windows asks about private networks, allow it.', phone.on, 'phone_enabled'),

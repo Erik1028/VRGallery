@@ -132,6 +132,8 @@ async def main():
         await page.key("Escape")
         check("Esc clears the selection", await page.js("grid.sel.size") == 0 and await page.js("document.getElementById('selbar').hidden"))
 
+        check("what fails is not taken for done", await page.js("run('album_rename', { album: 999999, name: '' }).then(x => x === undefined)"))
+        await page.js("document.getElementById('toasts').replaceChildren()")
         await page.click(tile(5), button="right")
         await page.until("pop.shown")
         await page.picture("6-menu")

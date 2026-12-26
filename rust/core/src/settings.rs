@@ -1,7 +1,7 @@
 //! config.json: the settings the Python app keeps. Read whole, changed one value at a time, and
 //! whatever else is in the file stays as it is.
 
-use crate::{index, write::{now, Answer}};
+use crate::{backup, index, write::{now, Answer}};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::{
@@ -55,6 +55,10 @@ pub struct Settings {
     pub frame_cmd: String,
     pub frame_captioned: bool,
     pub frame_px: u32,
+    /// Where photos are copied to when asked, and whether each copy is read back.
+    pub backup_dir: String,
+    pub backup_check: bool,
+    pub adb: String,
 }
 
 /// An accent's two colours.
@@ -120,6 +124,9 @@ impl Settings {
             frame_cmd: key("frame_publish_cmd"),
             frame_captioned: is("frame_captioned"),
             frame_px: v["frame_max_px"].as_u64().unwrap_or(2048).clamp(256, 8192) as u32,
+            backup_dir: key("backup_dir"),
+            backup_check: is("backup_verify_hash"),
+            adb: key("adb_path"),
         }
     }
 
@@ -138,7 +145,7 @@ impl Settings {
         all.insert(key.to_owned(), value);
         let part = dir.join(format!("{FILE}.part"));
         fs::write(&part, serde_json::to_vec_pretty(&all).unwrap_or_default())
-            .and_then(|()| fs::rename(&part, dir.join(FILE)))
+            .and_then(|()| crate::named(&part, dir.join(FILE)))
             .inspect_err(|_| drop(fs::remove_file(&part)))
             .map_err(|e| format!("The settings could not be written: {e}"))
     }
@@ -161,7 +168,7 @@ fn allowed(now: &Settings, key: &str, value: &Value) -> Answer<Value> {
     match key {
         "accent" => one_of(&ACCENTS),
         "palette" => one_of(&PALETTES),
-        "phone_enabled" | "phone_allow_changes" | "api_enabled" | "close_to_tray" | "start_minimized" | "share_captioned" | "frame_captioned" if value.is_boolean() => Ok(value.clone()),
+        "phone_enabled" | "phone_allow_changes" | "api_enabled" | "close_to_tray" | "start_minimized" | "share_captioned" | "frame_captioned" | "backup_verify_hash" if value.is_boolean() => Ok(value.clone()),
         "phone_port" | "api_port" => match value.as_u64() {
             Some(1024..=65535) => Ok(value.clone()),
             _ => Err("A port is a number from 1024 to 65535.".into()),
@@ -183,6 +190,16 @@ fn allowed(now: &Settings, key: &str, value: &Value) -> Answer<Value> {
             Some("") => Ok(json!("")),
             Some(d) if Path::new(d).is_absolute() => Ok(json!(d)),
             _ => Err("That is not a folder.".into()),
+        },
+        "backup_dir" => match value.as_str().map(str::trim) {
+            Some("") => Ok(json!("")),
+            Some(d) if Path::new(d).is_absolute() => backup::problem(Path::new(d), &now.folders).map_or_else(|| Ok(json!(d)), Err),
+            _ => Err("That is not a folder.".into()),
+        },
+        // it is started: nothing else than what it is called
+        "adb_path" => match value.as_str().map(|p| Path::new(p.trim())) {
+            Some(p) if p.is_absolute() && p.is_file() && p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("adb.exe")) => Ok(json!(p)),
+            _ => Err("There is no adb.exe in that folder.".into()),
         },
         "frame_publish_cmd" => match value.as_str().map(str::trim) {
             Some(c) if c.len() <= 2000 && !c.contains(['\n', '\r', '\0']) => Ok(json!(c)),
@@ -246,7 +263,7 @@ mod tests {
         let here = dir.to_string_lossy().into_owned();
         Settings::change(&dir, "folders", &json!(["Q:\\gone", here, here.to_uppercase()])).unwrap();
         assert_eq!(Settings::load(&dir).folders, [PathBuf::from("Q:\\gone"), dir.clone()]);
-        for (k, bad) in [("folders", json!(["Q:\\other"])), ("folders", json!([])), ("accent", json!("#fff")), ("jpeg_quality", json!(20)), ("webhook_url", json!("x")), ("webhook_url", json!("https://a b")), ("frame_dir", json!("here")), ("slideshow_secs", json!(1)),
+        for (k, bad) in [("folders", json!(["Q:\\other"])), ("folders", json!([])), ("accent", json!("#fff")), ("jpeg_quality", json!(20)), ("webhook_url", json!("x")), ("webhook_url", json!("https://a b")), ("frame_dir", json!("here")), ("backup_dir", json!("here")), ("backup_dir", json!(here)), ("backup_dir", json!("Q:\\none")), ("adb_path", json!("C:\\Windows\\System32\\cmd.exe")), ("slideshow_secs", json!(1)),
             ("phone_enabled", json!(1)), ("phone_port", json!(80)), ("phone_token", json!("short")), ("api_token", json!("0123456789abcdef&x=1"))] {
             assert!(Settings::change(&dir, k, &bad).is_err(), "{k} {bad}");
         }

@@ -12,16 +12,16 @@ function make(tag, cls, text) {
 }
 
 /** A line at the bottom of the window; `undo` puts a button on it. */
-function say(text, { bad, undo, label = 'Undo' } = {}) {
+function say(text, { bad, undo, long, label = 'Undo' } = {}) {
   const box = document.getElementById('toasts'), t = make('div', 'toast' + (bad ? ' bad' : ''));
   t.append(make('span', '', text));
   if (undo) { const b = make('button', '', label); b.onclick = () => { t.remove(); undo(); }; t.append(b); }
   box.append(t);
   while (box.children.length > 3) box.firstChild.remove();
-  setTimeout(() => t.remove(), undo ? 10000 : bad ? 7000 : 3200);
+  setTimeout(() => t.remove(), undo || long ? 10000 : bad ? 7000 : 3200);
   return t;
 }
-const tell = e => say(String(e), { bad: true });
+const tell = e => { say(String(e), { bad: true }); };
 /** Do it, and say what went wrong if something did. -> undefined then */
 const run = (command, args) => invoke(command, args).catch(tell);
 
@@ -215,6 +215,7 @@ const act = {
       { icon: 'card', text: 'Save with a caption', act: () => act.saved('card', { id: p.id }, 'Saved with its caption.') },
       { icon: 'desk', text: 'Put it on the desktop', act: async () => { const t = await run('wallpaper', { id: p.id }); if (t) say(t); } },
       { icon: 'frame', text: 'Send to the frame in my world…', act: () => act.frame(p) },
+      { icon: 'ipod', text: 'Send to iPod', act: () => act.ipod([p.id], x, y) },
       { icon: 'note', text: 'Write an XMP file…', act: () => act.xmp([p.id]) },
     ]);
   },
@@ -260,6 +261,40 @@ const act = {
     if (out) say(out.error ? `${out.done} of ${out.count} written: ${out.error}` : `${many(out.done, 'XMP file')} written.`, { bad: !!out.error });
   },
 
+  /* ---- long copies: how far they are is in the corner of the window */
+  async ipod(ids, x, y) {
+    const l = await invoke('ipods'), send = drive => run('to_ipod', { ids, drive });
+    if (l.length > 1) return pop.open(x, y, [{ head: 'Which iPod?' }, ...l.map(d => ({ icon: 'ipod', text: d, act: () => send(d) }))]);
+    if (l.length) return send(l[0]);
+    say('No iPod found. It has to be connected in disk mode.', { bad: true, label: 'Choose its drive…', undo: async () => { const d = await run('pick_folder'); if (d) send(d); } });
+  },
+  async backup(to) {
+    const p = await run('backup_plan', { to });
+    if (!p) return;
+    if (p.free !== null && p.free < p.bytes * 1.01) return say(`It needs ${humanSize(p.bytes)}, and there is ${humanSize(p.free)} free on that drive.`, { bad: true });
+    const text = (p.count ? `${humanSize(p.bytes)} to ${to}. ` : `Only the library itself goes to ${to}: albums, favorites and names. `)
+      + (p.there ? `${many(p.there)} ${p.there === 1 ? 'is' : 'are'} there already. ` : '')
+      + (p.gone ? `${many(p.gone)} cannot be reached at the moment and ${p.gone === 1 ? 'is' : 'are'} left out. ` : '')
+      + 'No photo there is ever deleted or replaced.'
+      + (p.same_drive ? ' This folder is on the same drive as your photos: it does not help if that drive fails.' : '');
+    if (await ask({ title: p.count ? `Back up ${many(p.count)}?` : 'All photos are backed up', text, ok: 'Back up' })) run('backup_run', { to });
+  },
+  async headset() {
+    const wait = say('Looking for a headset…', { long: true });
+    let p;
+    try { p = await invoke('headset_look'); }
+    catch (e) {
+      if (e !== 'no adb') return tell(e);
+      return say('adb is needed to talk to a headset. It comes with SideQuest and with Android’s platform-tools.', { bad: true, label: 'It is in this folder…', undo: async () => {
+        const f = await run('pick_folder');
+        if (f && await run('set', { key: 'adb_path', value: f.replace(/[\\/]$/, '') + '\\adb.exe' }) !== undefined) act.headset();
+      } });
+    } finally { wait.remove(); }
+    if (!p.count) return say(p.old ? `Nothing new on the ${p.model}: all ${many(p.old)} were here before.` : `No VRChat photos on the ${p.model}.`, { long: true });
+    const text = `${humanSize(p.bytes)}, to ${p.to}. ${p.old ? `${many(p.old)} on it were here before and are left out. ` : ''}Nothing on the headset changes. Keep it awake until it is done.`;
+    if (await ask({ title: `Copy ${many(p.count)} from the ${p.model}?`, text, ok: 'Copy' })) run('headset_run');
+  },
+
   /** The right-click menu of one photo or a selection. */
   async menu(ids, x, y) {
     if (filter.deleted) return pop.open(x, y, [
@@ -277,7 +312,7 @@ const act = {
     if (inAlbum) list.push({ icon: 'close', text: `Remove from ${inAlbum.name}`, act: () => act.leave(ids, inAlbum) });
     list.push(null, { icon: 'copy', text: one ? 'Copy' : 'Copy files', act: () => act.copy(ids) });
     if (one && !one.video) list.push({ icon: 'send', text: 'Send and save…', act: () => act.sending(one, x, y) });
-    if (!one) list.push({ icon: 'sheet', text: 'Make a contact sheet', act: async () => { const first = await invoke('photo', { id: ids[0] }); act.sheet(ids, first?.world || 'VRChat', many(ids.length)); } },
+    if (!one) list.push({ icon: 'ipod', text: 'Send to iPod', act: () => act.ipod(ids, x, y) }, { icon: 'sheet', text: 'Make a contact sheet', act: async () => { const first = await invoke('photo', { id: ids[0] }); act.sheet(ids, first?.world || 'VRChat', many(ids.length)); } },
       { icon: 'note', text: 'Write XMP files…', act: () => act.xmp(ids) });
     if (all.pngs) list.push({ icon: 'shrink', text: 'Convert to JPG…', act: () => act.convert(ids) });
     if (one) {

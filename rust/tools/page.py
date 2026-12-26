@@ -42,7 +42,7 @@ class Page:
             d = json.loads((await self.ws.receive(timeout=30)).data)
             if d.get("method") == "Runtime.exceptionThrown":
                 x = d["params"]["exceptionDetails"]
-                self.errors.append((x.get("exception", {}).get("description") or x.get("text", "?"))[:300])
+                self.errors.append((x.get("exception", {}).get("description") or f"{x.get('text', '?')} {x.get('exception', {}).get('value', '')}")[:300])
             if d.get("method") == "Log.entryAdded" and d["params"]["entry"]["level"] == "error":
                 self.errors.append(d["params"]["entry"]["text"][:200] + " " + d["params"]["entry"].get("url", ""))
             if d.get("id") == me:

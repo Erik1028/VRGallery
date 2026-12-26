@@ -175,7 +175,7 @@ pub fn look(path: &Path) -> image::ImageResult<Look> {
 pub fn keep(file: &Path, jpeg: &[u8]) -> std::io::Result<()> {
     let part = file.with_extension(format!("{}.part", std::process::id()));
     fs::write(&part, jpeg)?;
-    fs::rename(&part, file).inspect_err(|_| drop(fs::remove_file(&part)))
+    crate::named(&part, file).inspect_err(|_| drop(fs::remove_file(&part)))
 }
 
 #[cfg(test)]

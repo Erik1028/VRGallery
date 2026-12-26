@@ -36,7 +36,7 @@ fn set(g: &Gallery) -> Settings {
 
 fn whole(to: &Path, bytes: &[u8]) -> Answer<()> {
     let part = to.with_extension("part");
-    fs::write(&part, bytes).and_then(|()| fs::rename(&part, to)).map_err(|e| {
+    fs::write(&part, bytes).and_then(|()| vrg_core::named(&part, to)).map_err(|e| {
         let _ = fs::remove_file(&part);
         format!("It could not be written: {e}")
     })

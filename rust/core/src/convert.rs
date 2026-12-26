@@ -61,7 +61,7 @@ pub fn to_jpg(from: &Path, quality: u8) -> Result<Made, String> {
         if let Ok(t) = fs::metadata(from).and_then(|m| m.modified()) {
             let _ = fs::File::options().write(true).open(&part).and_then(|f| f.set_modified(t));
         }
-        fs::rename(&part, &path).map_err(|e| say(&e))
+        crate::named(&part, &path).map_err(|e| say(&e))
     };
     if let Err(e) = write() {
         let _ = fs::remove_file(&part);

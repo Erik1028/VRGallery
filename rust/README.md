@@ -33,6 +33,8 @@ Checks, all on a COPY of a library, never on the real one:
 - `tools/phone.py`: the tray, who gets in, what a phone may change, the API
 - `tools/share.py`: sending, saving, the frame, XMP files and the slideshow, on a throwaway library with
   a Discord of its own
+- `tools/copying.py`: the backup, the iPod and the headset, with folders for the drives and a little adb
+  server for the headset
 - `tools/jpg.py`: PNG to JPG against Pillow, on copies of real photos
 - `tools/look.py`, `tools/walk.py`, `tools/edit.py`: the real window with real clicks (the first two not at
   the same time on one library: a second window on it only brings the first to the front) (looking
@@ -45,5 +47,9 @@ is in use.
 be changed here while it is closed. The page shows only what this app already uses.
 
 Done: grid, viewer, editing, indexing, pages, clean up, converting to JPG, settings, tray,
-phone access, API, sharing. To do: iPod, headset import, backup, the Cyber and Windows 95 looks, first start,
-updates, the installer.
+phone access, API, sharing, backup, iPod, headset import. To do: the Cyber and Windows 95 looks, first
+start, updates, the installer.
+
+Long copies run one at a time behind the window (`app/src/copying.rs`). The backup keeps the Python app's
+folders and names, so either can go on with the other's. The headset is asked through the adb server that
+runs already, whatever its version; an `adb.exe` is only started when there is none.

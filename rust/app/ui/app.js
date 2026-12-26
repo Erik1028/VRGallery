@@ -161,7 +161,7 @@ async function refresh(keep) {
   if ((filter.album_id && !info.albums.some(x => x.id === filter.album_id)) || (filter.deleted && !info.deleted)) filter = {};
   $('total').textContent = `${info.photos.toLocaleString('en')} photos · ${humanSize(info.bytes)}`;
   $('version').textContent = `Rust preview ${info.version}`;
-  busy(info.busy);
+  busy(info.busy); job(info.job);
   if (!keep) {
     grid.want = +localStorage.size || info.thumb_px;
     $('size').value = grid.want;
@@ -207,6 +207,21 @@ function busy(text) {
   // whether the old app is open decides if the settings can be changed
   if (pages.now?.kind === 'settings' && pages.data?.locked !== text.includes('old VR Gallery')) pages.fill();
 }
+
+/** A long copy: how far it is, and a way to end it. */
+function job(j) {
+  const box = $('job'), was = box.hidden;
+  box.hidden = !j;
+  if (j) {
+    const left = j.left === null ? '' : j.left < 50 ? 'under a minute left' : `about ${Math.round(j.left / 60) || 1} min left`;
+    box.querySelector('b').textContent = j.title;
+    box.querySelector('i').style.width = `${j.part * 100}%`;
+    box.querySelector('p').textContent = j.of ? `${j.done.toLocaleString('en')} of ${j.of.toLocaleString('en')}${left && ', ' + left}` : 'Looking at what is there…';
+  }
+  // when the last backup was
+  if (was !== box.hidden && pages.now?.kind === 'settings') pages.fill();
+}
+$('job').querySelector('button').onclick = () => invoke('stop_job');
 
 function sortButton() {
   const up = localStorage.sort === 'asc';
@@ -321,7 +336,8 @@ level(localStorage.level || 'all');
 // while VRChat runs, home tells the time of the evening
 setInterval(() => { if (pages.now?.kind === 'home' && !document.hidden && viewer.closed()) pages.fill(); }, 60000);
 window.__TAURI__.event.listen('busy', e => busy(e.payload));
-window.__TAURI__.event.listen('say', e => say(e.payload));
+window.__TAURI__.event.listen('say', ({ payload: p }) => p.text ? say(p.text, { bad: p.bad, long: true }) : say(p));
+window.__TAURI__.event.listen('job', e => job(e.payload));
 window.__TAURI__.event.listen('go', e => called(e.payload));
 window.__TAURI__.event.listen('library', () => refresh(!!(info && info.status === 'ok')));
 refresh(false).then(async function ready() {

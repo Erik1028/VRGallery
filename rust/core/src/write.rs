@@ -42,6 +42,19 @@ fn is_copy(name: &str) -> bool {
     })
 }
 
+/// The database as it is this moment, in a file that was not there, and looked over.
+fn copy_whole(db: &Connection, to: &Path) -> Result<(), String> {
+    db.execute("VACUUM INTO ?1", [to.to_string_lossy()]).map_err(|e| e.to_string())?;
+    let ok = Connection::open_with_flags(to, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .and_then(|c| c.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0)))
+        .map_err(|e| e.to_string())?;
+    if ok != "ok" {
+        let _ = fs::remove_file(to);
+        return Err(ok);
+    }
+    Ok(())
+}
+
 fn copy_first(dir: &Path, db: &Connection, day: &str) -> Answer<()> {
     let fail = |e: String| format!("The library could not be backed up, so nothing was changed: {e}");
     let to = dir.join("backups");
@@ -52,15 +65,8 @@ fn copy_first(dir: &Path, db: &Connection, day: &str) -> Answer<()> {
     fs::create_dir_all(&to).map_err(|e| fail(e.to_string()))?;
     let part = to.join(format!("vrgallery-{day}.{}.part", std::process::id()));
     let _ = fs::remove_file(&part);
-    db.execute("VACUUM INTO ?1", [part.to_string_lossy()]).map_err(|e| fail(e.to_string()))?;
-    let ok = Connection::open_with_flags(&part, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .and_then(|c| c.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0)))
-        .map_err(|e| fail(e.to_string()))?;
-    if ok != "ok" {
-        let _ = fs::remove_file(&part);
-        return Err(fail(ok));
-    }
-    fs::rename(&part, &file).map_err(|e| fail(e.to_string()))?;
+    copy_whole(db, &part).map_err(fail)?;
+    crate::named(&part, &file).map_err(|e| fail(e.to_string()))?;
     let mut ours: Vec<String> = fs::read_dir(&to)
         .into_iter()
         .flatten()
@@ -90,6 +96,10 @@ impl Writer {
         db.busy_timeout(Duration::from_secs(5)).map_err(says)?;
         db.execute_batch("PRAGMA synchronous=NORMAL").map_err(says)?;
         Ok(db)
+    }
+
+    pub fn copy_to(&self, file: &Path) -> Answer<()> {
+        copy_whole(&self.open()?, file).map_err(|e| format!("The library could not be copied: {e}"))
     }
 
     /// All of it or none of it.

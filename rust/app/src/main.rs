@@ -5,11 +5,13 @@
 //!   --data-dir DIR    another library (a copy, for testing)
 //!   --bench FILE      scroll through the grid, write the frame times to FILE, and quit
 //!   --bin DIR         recycled photos go to this folder instead of the Recycle Bin (for testing)
+//!   --ipod DIR        an iPod is there (for testing)
 //!   --logs DIR        VRChat's logs are here (for testing)
 //!   --no-index        leave the library as it is (for testing)
 //!   --tray            start in the tray, without the window
 //!   --full            with --data-dir: the tray, the phone and the API too, but only for this PC
 
+mod copying;
 mod draw;
 mod edit;
 mod files;
@@ -46,6 +48,10 @@ pub struct Gallery {
     bench: Option<PathBuf>,
     /// Only a window: no tray icon, nothing for the phone, and closing it is the end.
     pub plain: bool,
+    /// A library given by hand, as tests do: what belongs to the real one is left alone.
+    pub elsewhere: bool,
+    pub ipod: Option<PathBuf>,
+    pub job: copying::Job,
     /// Where the next window opens.
     pub first: Mutex<String>,
     pub services: services::Services,
@@ -236,6 +242,7 @@ fn boot(g: State<Gallery>) -> Value {
     json!({
         "status": *g.status.lock().unwrap(),
         "busy": *g.busy.lock().unwrap(),
+        "job": g.job.now(),
         "version": env!("CARGO_PKG_VERSION"),
         "accent": s.accent,
         "palette": s.palette,
@@ -431,6 +438,9 @@ fn main() {
         wake,
         bench: value("--bench"),
         plain,
+        elsewhere,
+        ipod: value("--ipod"),
+        job: copying::Job::default(),
         first: Mutex::default(),
         services: services::Services::new(plain, elsewhere),
         lib: Default::default(),
@@ -454,7 +464,8 @@ fn main() {
             boot, query, page, cleanup, photo, reveal, open_world, bench_done, edit::about, edit::favorite, edit::rate, edit::album_new, edit::album_add,
             edit::album_remove, edit::album_rename, edit::album_delete, edit::recycle, edit::restore, edit::open_bin, edit::drag, edit::copy,
             edit::who, edit::tag, edit::untag, edit::convert, setup::settings, setup::set, setup::new_key, setup::pick_folder, setup::open_folder,
-            share::show_export, share::card, share::sheet, share::poster, share::discord, share::wallpaper, share::frame, share::sidecars
+            share::show_export, share::card, share::sheet, share::poster, share::discord, share::wallpaper, share::frame, share::sidecars,
+            copying::stop_job, copying::backup_plan, copying::backup_last, copying::backup_run, copying::ipods, copying::to_ipod, copying::headset_look, copying::headset_run
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -480,7 +491,7 @@ fn main() {
             // the last window closed; Quit in the tray menu comes with a code
             if let RunEvent::ExitRequested { api, code: None, .. } = e {
                 let g = app.state::<Gallery>();
-                let stay = !g.plain && app.tray_by_id("main").is_some() && g.settings.read().unwrap().close_to_tray;
+                let stay = !g.plain && app.tray_by_id("main").is_some() && (g.settings.read().unwrap().close_to_tray || g.job.runs());
                 if stay {
                     api.prevent_exit();
                 }
