@@ -25,8 +25,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use vrg_core::{
     index::{self, Indexer},
     library, log, scan,
+    pages::Card,
     thumbs::Thumbs,
-    Filter, Library, Photo, Settings, Writer,
+    write, Filter, Library, Pages, Photo, Settings, Writer,
 };
 
 pub struct Gallery {
@@ -149,7 +150,7 @@ fn keep_up(app: AppHandle, looks: mpsc::Receiver<scan::Scan>) {
     let g = app.state::<Gallery>();
     let mut indexer = Indexer::new(&g.dir, &g.logs, &g.edit);
     let (mut look, mut due) = (None, false);
-    // the logs grow all the time while VRChat runs; on their own they are worth a look now and then
+    // the logs grow all the time while VRChat runs; for the evening on the home page once a minute is enough
     let sizes = || log::find(&g.logs).iter().map(|p| p.metadata().map_or(0, |m| m.len())).collect::<Vec<_>>();
     let (mut logs, mut looked) = (sizes(), Instant::now());
     loop {
@@ -161,7 +162,7 @@ fn keep_up(app: AppHandle, looks: mpsc::Receiver<scan::Scan>) {
         while let Ok(l) = looks.try_recv() {
             look = Some(l);
         }
-        if looked.elapsed() > Duration::from_secs(300) {
+        if looked.elapsed() > Duration::from_secs(if shell::game_open() { 60 } else { 300 }) {
             looked = Instant::now();
             let now = sizes();
             due |= now != logs;
@@ -208,6 +209,9 @@ fn boot(g: State<Gallery>) -> Value {
         .iter()
         .map(|a| json!({"id": a.id, "name": a.name, "count": lib.visible().filter(|p| p.albums.contains(&a.id)).count()}))
         .collect();
+    let me_now = me(&g, &lib);
+    let pages = Pages::new(&lib, &me_now);
+    let (worlds, people, avatars) = (pages.worlds().len(), pages.people().len(), pages.avatars().len());
     json!({
         "status": *g.status.lock().unwrap(),
         "busy": *g.busy.lock().unwrap(),
@@ -216,7 +220,8 @@ fn boot(g: State<Gallery>) -> Value {
         "palette": s.palette,
         "thumb_px": s.thumb_px,
         "sort_desc": s.sort_desc,
-        "self_names": s.self_names,
+        "self_names": me(&g, &lib),
+        "worlds": worlds, "people": people, "avatars": avatars,
         "photos": count(|_| true),
         "favorites": count(|p| p.favorite),
         "videos": count(|p| p.video),
@@ -226,6 +231,62 @@ fn boot(g: State<Gallery>) -> Value {
         "albums": albums,
         "bench": g.bench.is_some(),
     })
+}
+
+/// Every name the owner of the library goes by: from the settings and from the logs.
+fn me(g: &Gallery, lib: &Library) -> Vec<String> {
+    let mut l = g.settings.read().unwrap().self_names.clone();
+    l.extend(lib.own.iter().filter(|n| !l.contains(n)).cloned().collect::<Vec<_>>());
+    l
+}
+
+fn version(p: &Photo) -> u32 {
+    (p.mtime as u64 ^ p.size) as u32
+}
+
+/// What one page shows, and the version of every photo on it (part of a thumbnail's address).
+#[tauri::command(async)]
+fn page(g: State<Gallery>, kind: String, arg: String) -> Value {
+    let lib = g.lib();
+    let me = me(&g, &lib);
+    let p = Pages::new(&lib, &me);
+    let mut on = Vec::new();
+    let cards = |l: Vec<Card>, on: &mut Vec<i64>| {
+        on.extend(l.iter().map(|c| c.cover));
+        json!(l)
+    };
+    let data = match kind.as_str() {
+        "worlds" => cards(p.worlds(), &mut on),
+        "people" => cards(p.people(), &mut on),
+        "avatars" => cards(p.avatars(), &mut on),
+        "moments" => {
+            let l = p.moments();
+            on.extend(l.iter().flat_map(|m| &m.ids));
+            json!(l)
+        }
+        "sessions" => {
+            let l = p.visits();
+            on.extend(l.iter().flat_map(|m| &m.ids));
+            json!(l)
+        }
+        "stats" => json!(p.stats(&arg)),
+        "person" => {
+            let x = p.person(&arg);
+            on.extend(x.iter().map(|x| x.cover));
+            json!(x)
+        }
+        "home" => {
+            let newest = log::find(&g.logs).pop().and_then(|f| Some(f.file_name()?.to_string_lossy().into_owned()));
+            let open = shell::game_open();
+            let h = p.home(&write::now(), |file| open && newest.as_deref() == Some(file));
+            on.extend(h.lately.iter().map(|c| c.cover).chain(h.memories.iter().map(|m| m.cover)));
+            on.extend(h.sitting.iter().flat_map(|s| &s.ids));
+            json!(h)
+        }
+        _ => Value::Null,
+    };
+    let v: HashMap<i64, u32> = on.into_iter().filter_map(|i| lib.photo(i)).map(|p| (p.id, version(p))).collect();
+    json!({"data": data, "v": v})
 }
 
 /// The photos in order, in columns: the grid needs no more than this until one is opened.
@@ -241,6 +302,32 @@ struct Rows {
     days: Vec<(String, u32)>,
     /// ids that are others now
     became: Vec<(i64, i64)>,
+    /// on the cleanup page: what each run is, instead of days
+    groups: Vec<Value>,
+}
+
+impl Rows {
+    fn of(g: &Gallery, found: &[&Photo]) -> Self {
+        Rows {
+            ids: found.iter().map(|p| p.id).collect(),
+            v: found.iter().map(|p| version(p)).collect(),
+            flags: found.iter().map(|p| u8::from(p.favorite) | u8::from(p.video) << 1 | u8::from(p.id < 0) << 2).collect(),
+            rating: found.iter().map(|p| p.rating).collect(),
+            days: Vec::new(),
+            became: g.became.lock().unwrap().iter().map(|(a, b)| (*a, *b)).collect(),
+            groups: Vec::new(),
+        }
+    }
+}
+
+#[tauri::command(async)]
+fn cleanup(g: State<Gallery>, what: String) -> Rows {
+    let lib = g.lib();
+    let groups = Pages::new(&lib, &[]).cleanup(&what);
+    let found: Vec<&Photo> = groups.iter().flat_map(|g| &g.ids).filter_map(|&i| lib.photo(i)).collect();
+    let mut rows = Rows::of(&g, &found);
+    rows.groups = groups.iter().map(|g| json!({"kind": g.kind, "n": g.ids.len(), "taken": g.taken, "bytes": g.bytes, "spare": g.spare})).collect();
+    rows
 }
 
 // async: a search never holds up the window
@@ -255,14 +342,7 @@ fn query(g: State<Gallery>, filter: Filter) -> Rows {
             _ => days.push((p.day.clone(), 1)),
         }
     }
-    Rows {
-        ids: found.iter().map(|p| p.id).collect(),
-        v: found.iter().map(|p| (p.mtime as u64 ^ p.size) as u32).collect(),
-        flags: found.iter().map(|p| u8::from(p.favorite) | u8::from(p.video) << 1 | u8::from(p.id < 0) << 2).collect(),
-        rating: found.iter().map(|p| p.rating).collect(),
-        days,
-        became: g.became.lock().unwrap().iter().map(|(a, b)| (*a, *b)).collect(),
-    }
+    Rows { days, ..Rows::of(&g, &found) }
 }
 
 #[tauri::command]
@@ -339,7 +419,7 @@ fn main() {
             pool.run(move || responder.respond(serve::answer(&app.state::<Gallery>(), &request)));
         })
         .invoke_handler(tauri::generate_handler![
-            boot, query, photo, reveal, open_world, bench_done, edit::about, edit::favorite, edit::rate, edit::album_new, edit::album_add,
+            boot, query, page, cleanup, photo, reveal, open_world, bench_done, edit::about, edit::favorite, edit::rate, edit::album_new, edit::album_add,
             edit::album_remove, edit::album_rename, edit::album_delete, edit::recycle, edit::restore, edit::open_bin, edit::drag, edit::copy,
             edit::who, edit::tag, edit::untag
         ])

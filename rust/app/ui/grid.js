@@ -120,7 +120,7 @@ class Grid {
     this.draw(true);
   }
   drop(ids) {
-    const gone = new Set(ids), r = this.rows, out = { ids: [], v: [], flags: [], rating: [], days: [] };
+    const gone = new Set(ids), r = this.rows, out = { raw: r.raw, ids: [], v: [], flags: [], rating: [], days: [] };
     let i = 0;
     for (const [d, n] of r.days) {
       let left = 0;
@@ -161,7 +161,9 @@ class Grid {
   }
 
   layout() {
-    const PAD = 16, GAP = 5, HEAD = this.level === 'all' ? 0 : 46;
+    // rows.raw: the groups come with their own names (cleanup), whatever the level
+    const raw = this.rows.raw, flat = this.level === 'all' && !raw;
+    const PAD = 16, GAP = 5, HEAD = flat ? 0 : 46;
     this.width = this.scroll.clientWidth;
     this.height = this.scroll.clientHeight;
     const w = Math.max(80, this.width - PAD * 2);
@@ -172,14 +174,16 @@ class Grid {
     this.pad = PAD; this.gap = GAP; this.headH = HEAD;
 
     const sections = [];
-    let first = 0, y = this.level === 'all' ? PAD : 4;
+    let first = 0, y = flat ? PAD : 4;
     const add = (label, day, n) => {
       const rows = Math.ceil(n / this.cols);
       sections.push({ label, day, first, n, y, body: y + HEAD, end: y + HEAD + rows * this.step });
       y += HEAD + rows * this.step + (HEAD ? 6 : 0);
       first += n;
     };
-    if (this.level === 'all') {
+    if (raw) {
+      for (const [label, n] of this.rows.days) add(label, '', n);
+    } else if (flat) {
       if (this.rows.ids.length) add('', '', this.rows.ids.length);
     } else {
       const cut = this.level === 'months' ? 7 : 10;
@@ -197,7 +201,7 @@ class Grid {
 
     // the first photo of every day, for the timeline
     let i = 0;
-    this.dayStarts = this.rows.days.map(([d, c]) => { const at = i; i += c; return [d, at]; });
+    this.dayStarts = raw ? [] : this.rows.days.map(([d, c]) => { const at = i; i += c; return [d, at]; });
   }
 
   /** The section a height falls in (binary search). */
@@ -380,7 +384,7 @@ class Rail {
   build() {
     const g = this.grid, out = [];
     let year = '', month = '', last = -99;
-    this.el.style.visibility = g.total > g.height ? '' : 'hidden';
+    this.el.style.visibility = g.total > g.height && !g.rows.raw ? '' : 'hidden';
     for (const [day, i] of g.dayStarts || []) {
       const ym = day.slice(0, 7);
       if (ym === month || !g.sections.length) continue;

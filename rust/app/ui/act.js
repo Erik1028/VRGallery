@@ -143,8 +143,8 @@ const act = {
   async leave(ids, a) {
     if (await run('album_remove', { album: a.id, ids }) !== undefined) say(`Took ${many(ids.length)} out of ${a.name}.`, { undo: () => act.join(ids, a) });
   },
-  async newAlbum(ids) {
-    const name = await ask({ title: 'New album', text: ids.length ? `${many(ids.length)} will go into it.` : '', value: '', ok: 'Create' });
+  async newAlbum(ids, called = '') {
+    const name = await ask({ title: 'New album', text: ids.length ? `${many(ids.length)} will go into it.` : '', value: called.slice(0, 80), ok: 'Create' });
     if (!name) return;
     const there = info.albums.some(a => a.name === name), id = await run('album_new', { name, ids });
     if (id) say(ids.length ? `Added ${many(ids.length)} to ${name}.` : there ? `${name} is already there.` : `${name} is ready.`);
@@ -220,7 +220,7 @@ const act = {
 
   /** Keys that mean the same in the grid and on a large photo. */
   key(e) {
-    const ids = act.ids(), k = e.key.toLowerCase();
+    const ids = pages.now && viewer.closed() ? [] : act.ids(), k = e.key.toLowerCase();
     if (!ids.length || e.altKey) return false;
     if (e.ctrlKey) { if (k !== 'c' || String(getSelection())) return false; act.copy(ids); return true; }
     if (filter.deleted) return false;

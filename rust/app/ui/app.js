@@ -13,17 +13,56 @@ const grid = new Grid($('scroll'), $('canvas'), {
 const rail = new Rail($('rail'), grid, $('body'));
 const viewer = new Viewer($('view'), { call: invoke, grid, isMe, onFilter: f => go(f) });
 
-/** Look at something else. `label` is what the chip says. */
-function go(f) {
+/** Where we came from: [{page, filter, top, text}], for the back button. */
+let trail = [];
+function leave() {
+  trail.push({ page: pages.now, filter, top: (pages.now ? pages.el : grid.scroll).scrollTop, text: $('search').value });
+  if (trail.length > 30) trail.shift();
+}
+async function back() {
+  const p = trail.pop();
+  if (!p) return go({}, true);
+  if (p.page) return pages.open(p.page.kind, p.page.arg, p.top, p.text);
+  pages.now = null;
+  filter = p.filter;
+  $('search').value = filter.text || '';
+  await load(false);
+  grid.scroll.scrollTop = p.top;
+}
+
+/** Look at other photos. `label` is what the chip says; `fresh`: from the sidebar, so there is no way back. */
+function go(f, fresh) {
+  if (fresh) trail = []; else leave();
+  pages.now = null;
   filter = { ...f };
   $('search').value = filter.text || '';
-  load(false);
+  return load(false);
+}
+/** Other photos, and one of them large. */
+async function look(f, id) {
+  await go(f);
+  const i = grid.rows.ids.indexOf(id);
+  if (i >= 0) { grid.select(i, true); viewer.open(i); }
+}
+function side(kind) { trail = []; pages.open(kind); }
+
+/** What the middle of the window is: photos, a page, or cleanup. */
+function mode(m) {
+  document.body.dataset.mode = m;
+  $('page').hidden = m !== 'page';
+  $('scroll').hidden = $('rail').hidden = m === 'page';
+  $('levels').hidden = m !== 'photos';
+  $('sort').hidden = m !== 'photos' || !!filter.deleted;
+  $('size').hidden = m === 'page';
+  $('cleans').hidden = m !== 'clean';
+  if (m === 'page') { grid.clear(); $('empty').hidden = true; $('chips').hidden = true; asked++; }
 }
 
 async function load(keep) {
   const turn = ++asked, { label, ...f } = filter;
-  const rows = await invoke('query', { filter: { ...f, sort_asc: localStorage.sort === 'asc' } });
+  const rows = f.clean ? cleaning(await invoke('cleanup', { what: f.clean })) : await invoke('query', { filter: { ...f, sort_asc: localStorage.sort === 'asc' } });
   if (turn !== asked) return;
+  mode(f.clean ? 'clean' : 'photos');
   for (const [was, now] of rows.became) {     // new photos got their place in the library
     const i = grid.rows.ids.indexOf(was);
     if (i >= 0) grid.rows.ids[i] = now;
@@ -39,10 +78,13 @@ async function load(keep) {
 }
 
 function head() {
-  const a = info.albums.find(x => x.id === filter.album_id);
-  const main = !filter.world_id && !filter.person && !filter.avatar;
-  $('title').textContent = a ? a.name : filter.deleted ? 'Recently deleted' : filter.favorites ? 'Favorites' : filter.media === 'video' ? 'Videos' : 'Photos';
-  for (const b of document.querySelectorAll('nav button')) b.classList.toggle('on', main && b.is());
+  const a = info.albums.find(x => x.id === filter.album_id), page = pages.now;
+  const main = !page && !filter.label;
+  $('back').hidden = !trail.length;
+  $('title').textContent = page ? pages.title() : a ? a.name : filter.clean ? 'Clean up' : filter.deleted ? 'Recently deleted' : filter.favorites ? 'Favorites' : filter.media === 'video' ? 'Videos' : 'Photos';
+  for (const b of document.querySelectorAll('nav button')) b.classList.toggle('on', b.page ? !!page && (page.kind === b.page || (page.kind === 'person' && b.page === 'people')) : main && b.is());
+  $('best').hidden = !(filter.clean && ['bursts', 'doubles'].includes(filter.clean) && grid.rows.ids.length);
+  if (page) return;
   const c = $('chips');
   c.replaceChildren();
   c.hidden = main && !filter.text;
@@ -52,27 +94,28 @@ function head() {
     say.textContent = (main ? `“${filter.text}”` : filter.label) + `  ·  ${grid.rows.ids.length.toLocaleString('en')}`;
     say.insertAdjacentHTML('beforeend', '<svg class="i" viewBox="0 0 24 24"><use href="#i-close"/></svg>');
     say.title = 'Back to all photos';
-    say.onclick = () => go({});
+    say.onclick = () => go({}, true);
     c.append(say);
   }
   const none = !grid.rows.ids.length, bad = info.status && info.status !== 'ok';
   $('empty').hidden = !none || !info.status;
-  $('empty').children[0].textContent = bad ? 'The library could not be opened' : info.photos ? 'No photos here' : 'No photos yet';
-  $('empty').children[1].textContent = bad ? info.status : info.photos ? 'Nothing matches what you are looking for.' : 'Take one in VRChat and it shows up by itself.';
+  $('empty').children[0].textContent = bad ? 'The library could not be opened' : filter.clean ? 'Nothing to clean up here' : info.photos ? 'No photos here' : 'No photos yet';
+  $('empty').children[1].textContent = bad ? info.status : filter.clean ? CLEAN[filter.clean][1] : info.photos ? 'Nothing matches what you are looking for.' : 'Take one in VRChat and it shows up by itself.';
 }
 
 function nav(box, items) {
   // the same list with other numbers: the buttons stay, one may be under the pointer
-  const same = JSON.stringify(items.map(([icon, text, , f]) => [icon, text, f]));
-  if (box.same === same) return items.forEach(([, , count], i) => { box.children[i].lastChild.textContent = count.toLocaleString('en'); });
+  const same = JSON.stringify(items.map(([icon, text, , f]) => [icon, text, f])), number = n => n === null ? '' : n.toLocaleString('en');
+  if (box.same === same) return items.forEach(([, , count], i) => { box.children[i].lastChild.textContent = number(count); });
   box.same = same;
   box.replaceChildren(...items.map(([icon, text, count, f, is, menu]) => {
     const b = document.createElement('button'), s = document.createElement('span'), n = document.createElement('em');
     b.innerHTML = `<svg class="i" viewBox="0 0 24 24"><use href="#i-${icon}"/></svg>`;
-    s.textContent = text; n.textContent = count.toLocaleString('en');
+    s.textContent = text; n.textContent = number(count);
     b.append(s, n);
     b.is = is;
-    b.onclick = () => go(f);
+    if (typeof f === 'string') b.page = f;
+    b.onclick = () => b.page ? side(f) : go(f, true);
     if (menu) b.oncontextmenu = e => menu(e.clientX, e.clientY);
     return b;
   }));
@@ -84,11 +127,15 @@ async function refresh(keep) {
   root.style.setProperty('--a', a); root.style.setProperty('--b', b);
   root.dataset.palette = info.palette;
   nav($('nav'), [
-    ['photos', 'Photos', info.photos, {}, () => !filter.favorites && !filter.album_id && !filter.media && !filter.deleted],
+    ['home', 'Home', null, 'home'],
+    ['photos', 'Photos', info.photos, {}, () => !filter.favorites && !filter.album_id && !filter.media && !filter.deleted && !filter.clean],
     ['heart', 'Favorites', info.favorites, { favorites: true }, () => !!filter.favorites],
     ...(info.videos ? [['video', 'Videos', info.videos, { media: 'video' }, () => filter.media === 'video']] : []),
-    ...(info.deleted ? [['trash', 'Recently deleted', info.deleted, { deleted: true }, () => !!filter.deleted]] : []),
   ]);
+  nav($('browse'), [['globe', 'Worlds', info.worlds, 'worlds'], ['people', 'People', info.people, 'people'], ['mask', 'Avatars', info.avatars, 'avatars'],
+    ['spark', 'Moments', null, 'moments'], ['clock', 'Sessions', null, 'sessions'], ['chart', 'Statistics', null, 'stats']]);
+  nav($('tidy'), [['broom', 'Clean up', null, { clean: 'doubles' }, () => !!filter.clean],
+    ...(info.deleted ? [['trash', 'Recently deleted', info.deleted, { deleted: true }, () => !!filter.deleted]] : [])]);
   nav($('albums'), info.albums.map(x => ['album', x.name, x.count, { album_id: x.id }, () => filter.album_id === x.id, (px, py) => act.albumMenu(x, px, py)]));
   // looking at an album that is gone, or at the last thing in the bin
   if ((filter.album_id && !info.albums.some(x => x.id === filter.album_id)) || (filter.deleted && !info.deleted)) filter = {};
@@ -101,8 +148,37 @@ async function refresh(keep) {
     localStorage.sort ??= info.sort_desc ? 'desc' : 'asc';
     sortButton();
   }
-  await load(keep);
+  if (!pages.now) await load(keep);
+  else { pages.fill(); head(); }
 }
+
+const CLEAN = { doubles: ['Doubles', 'No two photos are nearly the same.'], bursts: ['Bursts', 'No three photos within a few seconds.'], dark: ['Dark', 'No photo is nearly black.'], large: ['Large', 'No file is over 4 MB.'] };
+/** Groups for the grid, with a line on each. */
+function cleaning(r) {
+  r.raw = true;
+  r.days = r.groups.map(g => [{
+    double: () => `${g.n} nearly the same · ${humanSize(g.spare)} to gain · ${short(g.taken)}`,
+    burst: () => `Burst of ${g.n} · ${whenLabel(g.taken)} · ${humanSize(g.bytes)}`,
+    dark: () => `Nearly black · ${humanSize(g.bytes)} · usually misfires and loading screens`,
+    large: () => `The largest files · ${humanSize(g.bytes)}`,
+  }[g.kind](), g.n]);
+  for (const b of $('cleans').children) b.classList.toggle('on', b.dataset.c === filter.clean);
+  return r;
+}
+$('cleans').replaceChildren(...Object.entries(CLEAN).map(([k, [text]]) => {
+  const b = make('button', '', text);
+  b.dataset.c = k; b.onclick = () => { filter = { clean: k }; load(false); };
+  return b;
+}));
+/** All but the first of every group, which is the favorite or the biggest file. */
+$('best').onclick = () => {
+  const l = [];
+  let i = 0;
+  for (const [, n] of grid.rows.days) { l.push(...grid.rows.ids.slice(i + 1, i + n)); i += n; }
+  grid.sel = new Set(l);
+  grid.picked();
+};
+$('back').onclick = back;
 
 /** What the library is being brought up to date with. */
 function busy(text) { $('busy').textContent = text; $('busy').hidden = !text; }
@@ -132,7 +208,11 @@ let typing;
 $('search').oninput = e => {
   clearTimeout(typing);
   const text = e.target.value.trim();
-  typing = setTimeout(() => { filter = { ...filter, text }; load(false); }, 110);
+  typing = setTimeout(() => {
+    if (pages.now) { if (pages.find(text) || !text) return; return go({ text }); }
+    filter = filter.clean ? { text } : { ...filter, text };
+    load(false);
+  }, 110);
 };
 $('album-new').onclick = () => act.newAlbum(grid.selected());
 $('sel-off').onclick = () => grid.clear();
@@ -146,12 +226,15 @@ addEventListener('keydown', e => {
   if (!viewer.closed()) { if (act.key(e) || (!e.ctrlKey && !e.altKey && viewer.key(e))) e.preventDefault(); return; }
   if (e.ctrlKey && e.key === 'f') { e.preventDefault(); $('search').select(); return; }
   if (e.target === $('search')) {
-    if (e.key === 'Escape') { if (filter.text) go({ ...filter, text: '' }); $('scroll').focus(); }
+    if (e.key === 'Escape') { if (e.target.value) { e.target.value = ''; e.target.oninput({ target: e.target }); } (pages.now ? pages.el : $('scroll')).focus(); return; }
+    if (pages.now) return;
     if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); $('scroll').focus(); grid.select(Math.max(0, grid.at)); }
     return;
   }
   if (e.key === 'Escape' && grid.sel.size) return grid.clear();
-  if (e.key === 'Escape' && (filter.label || filter.text)) return go({});
+  if (e.key === 'Escape' && trail.length) return back();
+  if (pages.now) return;
+  if (e.key === 'Escape' && (filter.label || filter.text)) return go({}, true);
   if (e.target.tagName === 'INPUT' || (e.key === 'Enter' && e.target.tagName === 'BUTTON')) return;
   if (e.key === ' ' && e.target.tagName === 'BUTTON') return;
   if (e.ctrlKey && e.key === 'a') { e.preventDefault(); return grid.all(); }
@@ -160,8 +243,9 @@ addEventListener('keydown', e => {
 addEventListener('wheel', e => {
   if (!e.ctrlKey) return;
   e.preventDefault();                       // Ctrl + wheel sizes the photos, not the page
-  if (viewer.closed()) { const s = $('size'); s.value = +s.value * Math.exp(-e.deltaY * 0.0012); s.oninput({ target: s }); }
+  if (viewer.closed() && !pages.now) { const s = $('size'); s.value = +s.value * Math.exp(-e.deltaY * 0.0012); s.oninput({ target: s }); }
 }, { passive: false });
+addEventListener('mouseup', e => { if (e.button === 3 && viewer.closed() && trail.length) back(); });   // the mouse's own back button
 addEventListener('contextmenu', e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
 // a photo dropped back on the window must not replace the page
 for (const x of ['dragover', 'drop']) addEventListener(x, e => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'none'; });
@@ -204,6 +288,8 @@ async function bench() {
 }
 
 level(localStorage.level || 'all');
+// while VRChat runs, home tells the time of the evening
+setInterval(() => { if (pages.now?.kind === 'home' && !document.hidden && viewer.closed()) pages.fill(); }, 60000);
 window.__TAURI__.event.listen('busy', e => busy(e.payload));
 window.__TAURI__.event.listen('library', () => refresh(!!(info && info.status === 'ok')));
 refresh(false).then(async function ready() {

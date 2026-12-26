@@ -18,6 +18,11 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 
+/// Is VRChat's window there?
+pub fn game_open() -> bool {
+    unsafe { !FindWindowW(wide("UnityWndClass").as_ptr(), wide("VRChat").as_ptr()).is_null() }
+}
+
 /// Held for as long as the app runs.
 pub struct OnlyOne(#[allow(dead_code)] *mut c_void);
 

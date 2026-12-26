@@ -1,0 +1,324 @@
+'use strict';
+/* The pages beside the photos: home, worlds, people, avatars, moments, sessions, statistics, one person.
+   Rust works out what is on them (core/src/pages.rs); names and worlds are only ever set as text. */
+
+const short = day => { const [y, m, d] = day.slice(0, 10).split('-').map(Number); return m ? `${MONTHS[m - 1].slice(0, 3)} ${d}, ${y}` : ''; };
+const clock = iso => iso.slice(11, 16);
+const at = iso => new Date(iso.slice(0, 19));
+const spell = min => { const m = Math.round(min); return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
+/** The longest that still tells two people apart: homepage._gap_label */
+const ago = days => days >= 730 ? `${Math.floor(days / 365)} years` : days >= 60 ? `${Math.round(days / 30.4)} months` : `${days} days`;
+
+const pages = {
+  el: document.getElementById('page'),
+  now: null,            // {kind, arg}
+  sort: { worlds: 'most', people: 'most', avatars: 'most' },
+  names: { home: 'Home', worlds: 'Worlds', people: 'People', avatars: 'Avatars', moments: 'Moments', sessions: 'Sessions', stats: 'Statistics' },
+
+  async open(kind, arg = '', top = 0, text = '') {
+    this.now = { kind, arg };
+    document.getElementById('search').value = text;
+    mode('page');
+    head();
+    await this.fill(top);
+  },
+  /** The same page with what is known now. */
+  async fill(top = this.el.scrollTop) {
+    const p = this.now, { data, v } = await invoke('page', { kind: p.kind, arg: p.arg });
+    if (this.now !== p) return;
+    this.v = v;
+    this.data = data;
+    this.el.replaceChildren(...(data ? this[p.kind](data) : [this.none('Nobody by that name is in the library', '')]).filter(Boolean));
+    this.el.scrollTop = top;
+  },
+  title() { return this.now.kind === 'person' ? this.now.arg : this.names[this.now.kind]; },
+  /** Typing in the search box while a page is open. -> false: search the photos instead */
+  find(text) {
+    if (!['worlds', 'people', 'avatars'].includes(this.now?.kind)) return false;
+    this.text = text.toLowerCase();
+    this.cards();
+    return true;
+  },
+
+  /* ---- pieces */
+  none(title, text) { const n = make('div', 'none'); n.append(make('b', '', title), make('span', '', text)); return n; },
+  pic(id, cls = '') {
+    const i = make('img', cls);
+    i.loading = 'lazy'; i.decoding = 'async'; i.alt = ''; i.draggable = false;
+    i.onload = () => i.classList.add('in');
+    if (id) i.src = `${PICS}/t/${id}?v=${this.v[id] ?? 0}`;
+    return i;
+  },
+  section(title, note, ...nodes) {
+    const s = make('section'), h = make('h2', '', title);
+    if (note) h.append(make('em', '', note));
+    s.append(h, ...nodes);
+    return s;
+  },
+  tile(cover, name, sub, act) {
+    const b = make('button', 'card'), t = make('span', 'txt');
+    t.append(make('b', '', name), make('span', '', sub));
+    b.append(this.pic(cover), t);
+    b.title = name;
+    b.onclick = act;
+    return b;
+  },
+  figure(ic, value, label) {
+    const f = make('div', 'fig');
+    f.innerHTML = icon(ic);
+    const t = make('div');
+    t.append(make('b', '', value), make('span', '', label));
+    f.append(t);
+    return f;
+  },
+  /** Some of a set, evenly through it; a click opens that one among all of them. */
+  strip(ids, label, most) {
+    const s = make('div', 'strip'), n = Math.min(most, ids.length), left = ids.length - n;
+    for (let k = 0; k < n; k++) {
+      const id = ids[n < 2 ? 0 : Math.round(k * (ids.length - 1) / (n - 1))], b = make('button');
+      b.append(this.pic(id));
+      if (k === n - 1 && left > 0) b.append(make('em', '', `+${left.toLocaleString('en')}`));
+      b.onclick = () => k === n - 1 && left > 0 ? go({ ids, label }) : look({ ids, label }, id);
+      s.append(b);
+    }
+    return s;
+  },
+  chip(name, note, act = () => this.go('person', name)) {
+    const b = make('button', 'chip', name);
+    if (note) b.append(make('i', '', note));
+    b.onclick = act;
+    return b;
+  },
+  go(kind, arg) { leave(); this.open(kind, arg); },
+
+  /* ---- cards: worlds, people, avatars */
+  worlds(l) { return this.deck(l, 'No worlds yet', 'They come from VRCX metadata and from VRChat’s logs.'); },
+  people(l) { return this.deck(l, 'Nobody yet', 'People come from VRCX metadata and from VRChat’s logs.'); },
+  avatars(l) { return this.deck(l, 'No avatars yet', 'What you wore is read from VRChat’s logs, which only reach back a few sessions.'); },
+  deck(l, title, text) {
+    this.text = document.getElementById('search').value.trim().toLowerCase();
+    if (!l.length) return [this.none(title, text)];
+    const kind = this.now.kind, seg = make('div', 'seg sorts');
+    seg.append(...[['most', 'Most photos'], ['last', 'Latest'], ['name', 'Name']].map(([k, t]) => {
+      const b = make('button', this.sort[kind] === k ? 'on' : '', t);
+      b.onclick = () => { this.sort[kind] = k; for (const x of seg.children) x.classList.toggle('on', x === b); this.cards(); };
+      return b;
+    }));
+    this.count = make('span', 'dim');
+    const row = make('div', 'tools');
+    row.append(seg, this.count);
+    this.board = make('div', 'deck');
+    this.cards();
+    return [row, this.board];
+  },
+  cards() {
+    const kind = this.now.kind, how = this.sort[kind], one = { worlds: 'world', people: 'person', avatars: 'avatar' }[kind];
+    const l = this.data.filter(c => !this.text || c.name.toLowerCase().includes(this.text));
+    if (how === 'last') l.sort((a, b) => a.last < b.last ? 1 : -1);
+    if (how === 'name') l.sort((a, b) => a.name.localeCompare(b.name));
+    this.count.textContent = kind === 'people' && l.length !== 1 ? `${l.length.toLocaleString('en')} people` : many(l.length, one);
+    const open = { worlds: c => go({ world_id: c.key, label: c.name }), people: c => this.go('person', c.name), avatars: c => go({ avatar: c.name, label: c.name }) }[kind];
+    this.board.replaceChildren(...l.map(c => this.tile(c.cover, c.name, `${many(c.count)} · ${short(c.last)}`, () => open(c))));
+  },
+
+  /* ---- home */
+  home(h) {
+    if (!h.photos) return [this.none('No photos yet', 'Take one in VRChat and it shows up by itself.')];
+    const figs = make('div', 'figs');
+    figs.append(this.figure('photos', h.photos.toLocaleString('en'), 'photos'), this.figure('folder', humanSize(h.bytes), 'on disk'),
+      this.figure('calendar', h.days.toLocaleString('en'), 'days you took one'), this.figure('globe', h.worlds.toLocaleString('en'), 'worlds'));
+    const shelf = l => { const s = make('div', 'deck small'); s.append(...l); return s; };
+    const rank = l => { const s = make('div', 'ranks'); s.append(...l); return s; };
+    const row = (name, sub, value) => {
+      const b = make('button'), t = make('span');
+      t.append(make('b', '', name), make('small', '', sub));
+      b.append(t, make('em', '', value));
+      b.onclick = () => this.go('person', name);
+      return b;
+    };
+    const cols = make('div', 'cols');
+    if (h.people.length) cols.append(this.section('Most photographed', '', rank(h.people.map(c => row(c.name, `last seen ${short(c.last)}`, c.count.toLocaleString('en'))))));
+    if (h.drifted.length) cols.append(this.section('You haven’t seen them in a while', h.drifted_total > h.drifted.length ? `${h.drifted_total} in all` : '',
+      rank(h.drifted.map(d => row(d.name, `${many(d.photos)} over ${d.over.toLocaleString('en')} days`, ago(d.gone))))));
+    const today = new Date();
+    return [figs, h.sitting && this.sitting(h.sitting),
+      h.memories.length && this.section('On this day', `${MONTHS[today.getMonth()]} ${today.getDate()}`, shelf(h.memories.map(m =>
+        this.tile(m.cover, m.years === 1 ? '1 year ago' : `${m.years} years ago`, `${many(m.count)} · ${m.day.slice(0, 4)}`, () => go({ day: m.day, label: dayLabel(m.day) }))))),
+      h.lately.length && this.section('Where you’ve been lately', '', shelf(h.lately.map(c => this.tile(c.cover, c.name, `${many(c.count)} · ${short(c.last)}`, () => go({ world_id: c.key, label: c.name }))))),
+      cols.children.length && cols];
+  },
+  /** The words you would use for an evening: homepage.sitting_label */
+  evening(s) {
+    if (s.file) return 'Right now · in VRChat';
+    const a = at(s.start), b = at(s.end), mid = new Date((+a + +b) / 2), h = mid.getHours(), now = new Date();
+    const night = b.toDateString() !== a.toDateString() || h >= 18 || h < 6, part = night ? 'night' : h < 12 ? 'morning' : 'afternoon';
+    // a night belongs to the day it began on, until six in the morning
+    const day = t => { const x = new Date(+t - (night ? 6 * 36e5 : 0)); return new Date(x.getFullYear(), x.getMonth(), x.getDate()); };
+    const gap = Math.round((day(now) - day(a)) / 864e5);
+    if (gap <= 0) return night ? 'Tonight' : `This ${part}`;
+    if (gap === 1) return night ? 'Last night' : `Yesterday ${part}`;
+    return gap < 7 ? `${DAYS[day(a).getDay()]} ${part}` : `${MONTHS[a.getMonth()]} ${a.getDate()}`;
+  },
+  sitting(s) {
+    const live = !!s.file, box = make('div', 'sit' + (live ? ' live' : '')), text = make('div'), a = at(s.start), b = at(s.end);
+    text.append(make('small', '', this.evening(s)), make('h3', '', (live ? s.world : s.worlds[0]?.[1]) || 'Somewhere in VRChat'));
+    const photos = s.ids.length ? many(s.ids.length) : 'no photos';
+    const line = live
+      ? [`since ${clock(s.start)}`, `${spell(s.minutes + Math.max(0, (Date.now() - b) / 6e4))} in-world so far`, INSTANCES[s.instance], s.avatar && `as ${s.avatar}`, photos]
+      : [`${DAYS[a.getDay()]} · ${MONTHS[a.getMonth()]} ${a.getDate()}`, `${clock(s.start)} → ${clock(s.end)}${a.toDateString() === b.toDateString() ? '' : ' ' + DAYS[b.getDay()].slice(0, 3)}`,
+        `${spell(s.minutes)} in-world`, s.worlds.length > 1 && `${s.worlds.length} worlds`, photos];
+    text.append(make('p', '', line.filter(Boolean).map(x => x.replaceAll(' ', '\u00a0')).join('  · ')));
+    // live: only the people in the room now; the rest are counted
+    const who = live ? s.people.filter(p => p.present) : s.people, shown = who.slice(0, 6), more = s.people_total - shown.length;
+    if (shown.length || more > 0) {
+      const row = make('div', 'row');
+      row.append(...shown.map(p => {
+        const c = this.chip(p.name, spell(p.minutes), () => this.go('person', p.photo_name));
+        if (!p.photo_name) { c.disabled = true; c.title = 'Not in any photo'; }
+        return c;
+      }));
+      if (more > 0) row.append(make('span', 'dim', `+${more} ${live ? 'earlier' : 'more'}`));
+      text.append(row);
+    }
+    box.append(text);
+    if (s.ids.length) box.append(this.strip([...s.ids].reverse(), live ? 'This sitting' : this.evening(s), 6));
+    return box;
+  },
+
+  /* ---- moments and sessions: a line of photos each */
+  line(title, sub, ids, label, ...more) {
+    const s = make('article'), top = make('div', 'top'), t = make('div'), name = make('button', 'big', title);
+    name.onclick = () => go({ ids, label });
+    t.append(name, make('p', '', sub));
+    top.append(t, ...more.filter(m => m.tagName === 'BUTTON'));
+    s.append(top, ...more.filter(m => m.tagName !== 'BUTTON'), this.strip(ids, label, 7));
+    return s;
+  },
+  moments(l) {
+    if (!l.length) return [this.none('No moments yet', 'Six photos or more without a four-hour break make one.')];
+    return [make('div', 'tools dim', `${many(l.length, 'moment')}: runs of photos without a four-hour break`), ...l.map(m => {
+      const when = `${dayLabel(m.start.slice(0, 10))} · ${clock(m.start)} → ${clock(m.end)}`, title = m.title || short(m.start), save = make('button', 'btn', 'Make an album');
+      save.onclick = () => act.newAlbum(m.ids, `${title} · ${short(m.start)}`);
+      return this.line(title, [when, many(m.ids.length), m.people.length && (m.people.length === 1 ? '1 person' : `${m.people.length} people`)].filter(Boolean).join('  ·  '), m.ids, `${title} · ${short(m.start)}`, save);
+    })];
+  },
+  sessions(l) {
+    if (!l.length) return [this.none('No sessions yet', 'They come from VRChat’s logs, which only reach back a few sessions.')];
+    return [make('div', 'tools dim', `${many(l.length, 'session')} with photos`), ...l.map(s => {
+      const row = make('div', 'row');
+      row.append(...s.people.slice(0, 10).map(n => this.chip(n)));
+      if (s.people.length > 10) row.append(make('span', 'dim', `+${s.people.length - 10} more`));
+      const sub = [dayLabel(s.start.slice(0, 10)), `${clock(s.start)} → ${clock(s.end)}`, INSTANCES[s.instance] && `${INSTANCES[s.instance]} instance`, REGIONS[s.region], many(s.count), humanSize(s.bytes)];
+      return this.line(s.world, sub.filter(Boolean).join('  ·  '), s.ids, `${s.world} · ${short(s.start)}`, row);
+    })];
+  },
+
+  /* ---- one person */
+  person(p) {
+    const all = make('button', 'btn main', `Show ${many(p.photos)}`);
+    all.onclick = () => go({ person: p.name, label: p.name });
+    const top = make('div', 'who'), t = make('div');
+    const met = p.met ? `First seen in the logs in ${p.met[0]}, ${short(p.met[1])}` : p.first ? `First photo together: ${short(p.first)}` : 'No photo yet';
+    t.append(make('h3', '', p.name), make('p', '', met), all);
+    top.append(this.pic(p.cover), t);
+    if (!p.photos) { all.remove(); return [top]; }
+    const figs = make('div', 'figs'), cols = make('div', 'cols');
+    figs.append(this.figure('photos', p.photos.toLocaleString('en'), 'photos'), this.figure('globe', p.worlds.toLocaleString('en'), 'worlds'),
+      this.figure('clock', p.sessions.toLocaleString('en'), 'sessions'), this.figure('calendar', short(p.last), 'last photo'));
+    if (p.top_worlds.length) cols.append(this.section('Where', '', bars(p.top_worlds.map(c => [c.name, c.count, () => go({ world_id: c.key, person: p.name, label: `${p.name} in ${c.name}` })]))));
+    if (p.together.length) cols.append(this.section('Together with', '', bars(p.together.map(([n, c]) => [n, c, () => this.go('person', n)]))));
+    return [top, figs, this.section('Photos per month', '', columns(months(p.months.map(m => [m[0], m[1]])))), cols];
+  },
+
+  /* ---- statistics */
+  stats(s) {
+    if (!s.years.length) return [this.none('Nothing to count yet', '')];
+    const seg = make('div', 'seg sorts'), tools = make('div', 'tools'), figs = make('div', 'figs'), year = this.now.arg;
+    seg.append(...['', ...s.years].map(y => { const b = make('button', y === year ? 'on' : '', y || 'All years'); b.onclick = () => this.open('stats', y); return b; }));
+    tools.append(seg);
+    const num = n => n.toLocaleString('en');
+    figs.append(this.figure('photos', num(s.photos), 'photos'), this.figure('folder', humanSize(s.bytes), 'on disk'), this.figure('globe', num(s.worlds), 'worlds'),
+      this.figure('person', num(s.people), 'people'), this.figure('clock', num(s.sessions), 'sessions'),
+      ...(s.busiest ? [this.figure('calendar', short(s.busiest[0]), `busiest day · ${s.busiest[1]}`)] : []));
+    const month = m => () => go({ date_from: m + '-01', date_to: m + '-31', label: monthLabel(m) });
+    const pair = (...x) => { const c = make('div', 'cols'); c.append(...x.filter(Boolean)); return c.children.length ? c : null; };
+    const list = (title, l, open) => l.length ? this.section(title, '', bars(l.map(c => [c.name, c.count, () => open(c)]))) : null;
+    const plain = (title, l, names) => {
+      const by = new Map();                      // VRChat has two codes for US East
+      for (const [k, n] of l) { const t = names[k] || k.toUpperCase(); by.set(t, (by.get(t) || 0) + n); }
+      return l.length ? this.section(title, '', bars([...by].sort((a, b) => b[1] - a[1]))) : null;
+    };
+    return [tools, figs,
+      this.section('Photos per month', '', columns(months(s.months.map(m => [m[0], m[1]]), month))),
+      this.section('Hour of the day', '', columns(s.hours.map((n, h) => ({ n, name: `${h}:00 to ${h + 1}:00`, tick: h % 3 ? '' : `${h}h` })))),
+      pair(list('Worlds', s.top_worlds, c => go({ world_id: c.key, label: c.name })), list('People', s.top_people, c => this.go('person', c.name))),
+      pair(list('Avatars', s.top_avatars, c => go({ avatar: c.name, label: c.name })), plain('Instances', s.instances, INSTANCES), plain('Regions', s.regions, REGIONS)),
+      !year && this.section('Storage', '', make('p', 'dim', this.pace(s)))];
+  },
+  pace(s) {
+    const l = s.months.slice(-6), nr = m => +m.slice(0, 4) * 12 + +m.slice(5, 7), out = [];
+    if (l.length > 1) {
+      const span = nr(l.at(-1)[0]) - nr(l[0][0]) + 1, bytes = l.reduce((a, m) => a + m[2], 0) / span, n = l.reduce((a, m) => a + m[1], 0) / span;
+      out.push(`You are adding about ${humanSize(bytes)} and ${Math.round(n)} photos a month, roughly ${humanSize(bytes * 12)} a year at this pace.`);
+    }
+    if (s.png[0]) out.push(`${s.png[0].toLocaleString('en')} PNGs take ${humanSize(s.png[1])}; as JPG they would take about a third of that.`);
+    return out.join(' ') || 'Not enough history yet.';
+  },
+};
+/** Every month from the first to the last, also the empty ones: a gap is part of the story. */
+function months(l, open) {
+  const have = new Map(l), out = [];
+  if (!l.length) return out;
+  let [y, m] = l[0][0].split('-').map(Number);
+  for (const end = l.at(-1)[0]; ; m === 12 ? (y++, m = 1) : m++) {
+    const key = `${y}-${String(m).padStart(2, '0')}`, n = have.get(key) || 0;
+    out.push({ n, name: monthLabel(key), tick: m === 1 || !out.length ? String(y) : l.length < 25 ? MONTHS[m - 1].slice(0, 3) : '', act: n && open ? open(key) : null });
+    if (key >= end || out.length > 600) return out;
+  }
+}
+
+/** Columns from one baseline; the numbers show on hover, the highest one always. */
+function columns(l) {
+  const box = make('div', 'columns'), top = Math.max(1, ...l.map(x => x.n)), best = l.findIndex(x => x.n === top);
+  l.forEach((x, i) => {
+    const c = make(x.act ? 'button' : 'div', 'col'), bar = make('i');
+    bar.style.height = x.n ? `max(3px, ${x.n / top * 100}%)` : '0';
+    const plot = make('span', 'plot');
+    plot.append(bar);
+    if (i === best) { const t = make('b', '', x.n.toLocaleString('en')); t.style.bottom = `${x.n / top * 100}%`; plot.append(t); }
+    c.append(plot, make('small', '', x.tick));
+    c.dataset.tip = `${x.name}\n${many(x.n)}`;
+    if (x.act) c.onclick = x.act;
+    box.append(c);
+  });
+  return box;
+}
+/** Lying bars with their names and numbers. */
+function bars(l) {
+  const box = make('div', 'bars'), top = Math.max(1, ...l.map(x => x[1]));
+  for (const [name, n, act] of l) {
+    const r = make(act ? 'button' : 'div'), track = make('span', 'track'), bar = make('i');
+    bar.style.width = `${n / top * 100}%`;
+    track.append(bar);
+    r.append(make('span', 'name', name), track, make('em', '', n.toLocaleString('en')));
+    r.dataset.tip = `${name}\n${many(n)}`;
+    if (act) r.onclick = act;
+    box.append(r);
+  }
+  return box;
+}
+{
+  const tip = make('div', 'tip');
+  tip.hidden = true;
+  document.body.append(tip);
+  pages.el.addEventListener('pointermove', e => {
+    const on = e.target.closest('[data-tip]');
+    tip.hidden = !on;
+    if (!on) return;
+    const [name, value] = on.dataset.tip.split('\n');
+    tip.replaceChildren(make('b', '', value), make('span', '', name));
+    tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, Math.max(8, e.clientX - tip.offsetWidth / 2)) + 'px';
+    tip.style.top = Math.max(8, e.clientY - tip.offsetHeight - 14) + 'px';
+  });
+  for (const x of ['pointerleave', 'scroll', 'click']) pages.el.addEventListener(x, () => { tip.hidden = true; });
+}
