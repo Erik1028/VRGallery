@@ -1,12 +1,12 @@
 //! The two doors into the app: the phone's (phone.rs) and, for tools on this PC, httpapi.py's little
-//! API: GET /status, POST /latest/open, /latest/copy and /latest/index, each with ?token=.
+//! API: GET /status, POST /latest/open, /latest/copy, /latest/discord and /latest/index, each with ?token=.
 //! Both open and close to match the settings, and stay shut while the old app is open: it has them.
 
 use crate::{
     edit,
     http::{self, same, Body, Reply, Request, Server},
     phone::{self, Phone},
-    window, Gallery,
+    share, window, Gallery,
 };
 use serde_json::{json, Value};
 use std::{
@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager};
-use vrg_core::{index, Settings};
+use vrg_core::{export, index, Settings};
 
 #[derive(Default)]
 struct Door {
@@ -137,7 +137,7 @@ fn api(app: &AppHandle, r: &Request) -> Reply {
     let what = r.path.trim_matches('/').rsplit('/').next().unwrap_or("").to_lowercase();
     match (what.as_str(), latest) {
         ("index", _) => g.changed(true),
-        ("open" | "copy", None) => return say(409, json!({"error": "there is no photo yet"})),
+        ("open" | "copy" | "discord", None) => return say(409, json!({"error": "there is no photo yet"})),
         ("open", _) => window::show(app, "newest"),
         ("copy", Some(p)) => {
             // answered at once: a key on a stream dock does not wait for a 4K photo
@@ -147,8 +147,17 @@ fn api(app: &AppHandle, r: &Request) -> Reply {
                 let _ = app.emit("say", done.unwrap_or_else(|e| e));
             });
         }
-        ("discord", _) => return say(409, json!({"error": "this version cannot send to Discord yet"})),
-        _ => return say(404, json!({"error": "unknown command", "accepts": ["index", "open", "copy"]})),
+        ("discord", _) if g.settings.read().unwrap().webhook.is_empty() => return say(409, json!({"error": "no Discord webhook in Settings"})),
+        // taken where not everybody could come in: that is asked about first, in the window
+        ("discord", Some(p)) if export::private(&p.instance) => window::show(app, "discord"),
+        ("discord", Some(p)) => {
+            let (app, id) = (app.clone(), p.id);
+            std::thread::spawn(move || {
+                let done = share::discord_now(&app.state::<Gallery>(), id);
+                let _ = app.emit("say", done.unwrap_or_else(|e| e));
+            });
+        }
+        _ => return say(404, json!({"error": "unknown command", "accepts": ["index", "open", "copy", "discord"]})),
     }
     say(202, json!({"ok": true, "queued": what}))
 }

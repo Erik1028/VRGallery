@@ -267,7 +267,7 @@ async def main():
         await page.js(f"pages.addFolder({json.dumps(more)})")
         await becomes("photos of another folder come in", "SELECT COUNT(*) FROM photos WHERE folder=? AND scanned=1", [(1,)], more, patience=8)
         check("and it is on the list", await page.until("pages.el.querySelectorAll('.set .icon').length === 2") is not None)
-        await page.js("(() => { const i = pages.el.querySelector('.field'); i.focus(); i.value = 'Me, Ő'; i.dispatchEvent(new Event('change')); })()")
+        await page.js("(() => { const i = pages.el.querySelector('[data-k=self_names]'); i.focus(); i.value = 'Me, Ő'; i.dispatchEvent(new Event('change')); })()")
         check("names", await page.until("info.self_names.includes('Ő')") is not None and config()["self_names"] == ["Me", "Ő"], str(config()["self_names"]))
 
         # PNG to JPG

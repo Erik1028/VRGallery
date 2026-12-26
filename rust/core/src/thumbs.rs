@@ -96,23 +96,49 @@ pub fn make(path: &Path) -> image::ImageResult<Vec<u8>> {
 
 /// The picture at no more than `px` a side, for a smaller screen than this one.
 pub fn fit(path: &Path, px: u32, quality: u8) -> Result<Vec<u8>, String> {
-    use fast_image_resize::{images::{Image, ImageRef}, PixelType, Resizer};
-    fn say(e: impl std::fmt::Display) -> String {
-        e.to_string()
+    jpg(&within(upright(path).map_err(|e| e.to_string())?, px)?, quality)
+}
+
+/// The same picture, no more than `px` a side.
+pub fn within(img: RgbImage, px: u32) -> Result<RgbImage, String> {
+    let most = img.width().max(img.height());
+    if most <= px {
+        return Ok(img);
     }
-    let mut img = upright(path).map_err(say)?;
-    let (w, h) = img.dimensions();
-    let most = w.max(h);
-    if most > px {
-        let side = |x: u32| ((f64::from(x) * f64::from(px) / f64::from(most)).round() as u32).max(1);
-        let mut less = Image::new(side(w), side(h), PixelType::U8x3);
-        Resizer::new().resize(&ImageRef::new(w, h, img.as_raw(), PixelType::U8x3).map_err(say)?, &mut less, None).map_err(say)?;
-        img = RgbImage::from_raw(less.width(), less.height(), less.into_vec()).ok_or("too small")?;
+    let side = |x: u32| ((f64::from(x) * f64::from(px) / f64::from(most)).round() as u32).max(1);
+    resized(&img, side(img.width()), side(img.height()))
+}
+
+/// Exactly that size, sharply.
+pub fn resized(img: &RgbImage, w: u32, h: u32) -> Result<RgbImage, String> {
+    use fast_image_resize::{images::{Image, ImageRef}, PixelType, Resizer};
+    let mut to = Image::new(w, h, PixelType::U8x3);
+    let from = ImageRef::new(img.width(), img.height(), img.as_raw(), PixelType::U8x3).map_err(|e| e.to_string())?;
+    Resizer::new().resize(&from, &mut to, None).map_err(|e| e.to_string())?;
+    RgbImage::from_raw(w, h, to.into_vec()).ok_or_else(|| "too small".into())
+}
+
+/// The middle of a photo at exactly that size, from its thumbnail when that is large enough.
+pub fn cover(thumbs: &Thumbs, p: &Photo, w: u32, h: u32) -> Result<RgbImage, String> {
+    let small = thumbs.get(p).and_then(|b| image::load_from_memory(&b).ok()).map(|i| i.to_rgb8()).filter(|i| i.width() >= w && i.height() >= h);
+    let img = match small {
+        Some(i) => i,
+        None => upright(Path::new(&p.path)).map_err(|e| e.to_string())?,
+    };
+    let scale = f64::max(f64::from(w) / f64::from(img.width()), f64::from(h) / f64::from(img.height()));
+    let side = |x: u32, least: u32| ((f64::from(x) * scale).round() as u32).max(least);
+    let img = resized(&img, side(img.width(), w), side(img.height(), h))?;
+    Ok(image::imageops::crop_imm(&img, (img.width() - w) / 2, (img.height() - h) / 2, w, h).to_image())
+}
+
+pub fn jpg(img: &RgbImage, quality: u8) -> Result<Vec<u8>, String> {
+    if img.width().max(img.height()) > 65_535 {
+        return Err("too large for a JPG".into());
     }
     let mut out = Vec::new();
     let mut e = jpeg_encoder::Encoder::new(&mut out, quality);
     e.set_sampling_factor(jpeg_encoder::SamplingFactor::F_2_2);
-    e.encode(img.as_raw(), img.width() as u16, img.height() as u16, jpeg_encoder::ColorType::Rgb).map_err(say)?;
+    e.encode(img.as_raw(), img.width() as u16, img.height() as u16, jpeg_encoder::ColorType::Rgb).map_err(|e| e.to_string())?;
     Ok(out)
 }
 

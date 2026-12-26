@@ -12,6 +12,8 @@ import time
 
 import aiohttp
 
+import aside
+
 sys.stdout.reconfigure(encoding="utf-8")
 fails = []
 
@@ -57,7 +59,7 @@ class Page:
         """-> how many ms it took, or None"""
         t = time.monotonic()
         while time.monotonic() - t < s:
-            if await self.js(f"!!({e})"):
+            if await self.js(f"(async () => !!(await ({e})))()"):
                 return round((time.monotonic() - t) * 1000)
             await asyncio.sleep(.05)
         print(f"      waited {s} s in vain for: {e[:90]}", flush=True)
@@ -96,7 +98,7 @@ async def window(exe, args, out, port):
     # a browser profile of its own: the real app's view settings stay as they are
     profile = tempfile.mkdtemp(prefix="vrg-profile-")
     env = dict(os.environ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={port}", WEBVIEW2_USER_DATA_FOLDER=profile)
-    app, t0 = subprocess.Popen([exe, *args], env=env), time.monotonic()
+    app, t0 = aside.Popen([exe, *args], env=env), time.monotonic()
     try:
         async with aiohttp.ClientSession() as http:
             page = None

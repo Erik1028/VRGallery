@@ -1,7 +1,7 @@
 //! The window and the tray icon. Closing the window can leave the app in the tray; the window itself
 //! is gone then, web view and all, and is made again when it is wanted.
 
-use crate::Gallery;
+use crate::{share, Gallery};
 use std::path::Path;
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
@@ -88,7 +88,9 @@ fn put_back(w: &WebviewWindow, dir: &Path) {
 pub fn tray(app: &AppHandle) -> tauri::Result<()> {
     let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
     let (open, home, quit) = (item("open", "Open VR Gallery")?, item("home", "Home")?, item("quit", "Quit")?);
-    let menu = Menu::with_items(app, &[&open, &home, &PredefinedMenuItem::separator(app)?, &quit])?;
+    let (slides, desktop) = (item("slides", "Slideshow of favorites")?, item("desktop", "Another favorite on the desktop")?);
+    let line = || PredefinedMenuItem::separator(app);
+    let menu = Menu::with_items(app, &[&open, &home, &line()?, &slides, &desktop, &line()?, &quit])?;
     let mut icon = TrayIconBuilder::with_id("main").tooltip("VR Gallery (Rust preview)").menu(&menu).show_menu_on_left_click(false);
     if let Some(i) = app.default_window_icon() {
         icon = icon.icon(i.clone());
@@ -96,6 +98,16 @@ pub fn tray(app: &AppHandle) -> tauri::Result<()> {
     icon.on_menu_event(|app, e| match e.id().as_ref() {
         "open" => show(app, ""),
         "home" => show(app, "home"),
+        "slides" => show(app, "slides"),
+        "desktop" => {
+            let app = app.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = share::any_wallpaper(&app.state::<Gallery>()) {
+                    show(&app, "");
+                    let _ = app.emit("say", e);
+                }
+            });
+        }
         "quit" => {
             if let Some(w) = app.get_webview_window("main") {
                 remember(&w, &app.state::<Gallery>().dir);

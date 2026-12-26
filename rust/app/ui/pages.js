@@ -197,12 +197,17 @@ const pages = {
     s.append(top, ...more.filter(m => m.tagName !== 'BUTTON'), this.strip(ids, label, 7));
     return s;
   },
+  sheet(ids, title) {
+    const b = make('button', 'btn', 'Contact sheet');
+    b.onclick = () => act.sheet(ids, title);
+    return b;
+  },
   moments(l) {
     if (!l.length) return [this.none('No moments yet', 'Six photos or more without a four-hour break make one.')];
     return [make('div', 'tools dim', `${many(l.length, 'moment')}: runs of photos without a four-hour break`), ...l.map(m => {
       const when = `${dayLabel(m.start.slice(0, 10))} · ${clock(m.start)} → ${clock(m.end)}`, title = m.title || short(m.start), save = make('button', 'btn', 'Make an album');
       save.onclick = () => act.newAlbum(m.ids, `${title} · ${short(m.start)}`);
-      return this.line(title, [when, many(m.ids.length), m.people.length && (m.people.length === 1 ? '1 person' : `${m.people.length} people`)].filter(Boolean).join('  ·  '), m.ids, `${title} · ${short(m.start)}`, save);
+      return this.line(title, [when, many(m.ids.length), m.people.length && (m.people.length === 1 ? '1 person' : `${m.people.length} people`)].filter(Boolean).join('  ·  '), m.ids, `${title} · ${short(m.start)}`, this.sheet(m.ids, title), save);
     })];
   },
   sessions(l) {
@@ -212,7 +217,7 @@ const pages = {
       row.append(...s.people.slice(0, 10).map(n => this.chip(n)));
       if (s.people.length > 10) row.append(make('span', 'dim', `+${s.people.length - 10} more`));
       const sub = [dayLabel(s.start.slice(0, 10)), `${clock(s.start)} → ${clock(s.end)}`, INSTANCES[s.instance] && `${INSTANCES[s.instance]} instance`, REGIONS[s.region], many(s.count), humanSize(s.bytes)];
-      return this.line(s.world, sub.filter(Boolean).join('  ·  '), s.ids, `${s.world} · ${short(s.start)}`, row);
+      return this.line(s.world, sub.filter(Boolean).join('  ·  '), s.ids, `${s.world} · ${short(s.start)}`, this.sheet(s.ids, s.world), row);
     })];
   },
 
@@ -238,7 +243,9 @@ const pages = {
     if (!s.years.length) return [this.none('Nothing to count yet', '')];
     const seg = make('div', 'seg sorts'), tools = make('div', 'tools'), figs = make('div', 'figs'), year = this.now.arg;
     seg.append(...['', ...s.years].map(y => { const b = make('button', y === year ? 'on' : '', y || 'All years'); b.onclick = () => this.open('stats', y); return b; }));
-    tools.append(seg);
+    const poster = make('button', 'btn main', `${year || s.years[0]} in one picture`);
+    poster.onclick = () => act.saved('poster', { year: year || s.years[0] }, `Your ${year || s.years[0]} is saved.`);
+    tools.append(seg, make('span', 'grow'), poster);
     const num = n => n.toLocaleString('en');
     figs.append(this.figure('photos', num(s.photos), 'photos'), this.figure('folder', humanSize(s.bytes), 'on disk'), this.figure('globe', num(s.worlds), 'worlds'),
       this.figure('person', num(s.people), 'people'), this.figure('clock', num(s.sessions), 'sessions'),
@@ -302,9 +309,24 @@ const pages = {
       }));
       return r;
     };
+    const wide = (...on) => { const r = make('div', 'link'); r.append(...on); return r; };
+    /** A line to fill in, kept when it is left. */
+    const typed = (value, key, hint) => {
+      const f = make('input', 'field');
+      Object.assign(f, { type: 'text', value, placeholder: hint, spellcheck: false, disabled: s.locked, onchange: () => set(key, f.value), onkeydown: e => { if (e.key === 'Enter') f.blur(); } });
+      f.dataset.k = key;
+      return f;
+    };
+    /** The same, not for everybody who looks at the screen. */
+    const secret = (...a) => {
+      const f = typed(...a), eye = make('button', 'btn', 'Show');
+      f.type = 'password'; f.autocomplete = 'off';
+      eye.onclick = () => { f.type = f.type === 'password' ? 'text' : 'password'; eye.textContent = f.type === 'password' ? 'Show' : 'Hide'; };
+      return wide(f, eye);
+    };
     const paths = s.folders.map(f => f.path), { phone, api } = s.doors;
     const names = make('input', 'field'), quality = make('input'), q = make('em', '', s.jpeg_quality);
-    names.type = 'text'; names.value = s.names.join(', '); names.spellcheck = false; names.disabled = s.locked;
+    names.type = 'text'; names.value = s.names.join(', '); names.spellcheck = false; names.disabled = s.locked; names.dataset.k = 'self_names';
     names.onchange = () => { names.blur(); set('self_names', names.value.split(',')); };
     names.onkeydown = e => { if (e.key === 'Enter') names.blur(); };
     Object.assign(quality, { type: 'range', min: 60, max: 100, value: s.jpeg_quality, disabled: s.locked, oninput: () => { q.textContent = quality.value; }, onchange: () => set('jpeg_quality', +quality.value) });
@@ -326,6 +348,17 @@ const pages = {
       card('Photos',
         row('Copying one photo', 'What Ctrl+C puts on the clipboard.', choice(s.copy_mode, [['jpeg', 'Smaller, quick to paste'], ['original', 'Full size']], k => set('copy_mode', k))),
         row('JPG quality', 'For Convert to JPG.', slider)),
+      card('Discord',
+        row('Your channel’s webhook', 'In Discord: channel settings, Integrations, Webhooks, Copy Webhook URL. Photos go to that channel, and only when you send them.'),
+        secret(s.webhook, 'webhook_url', 'https://discord.com/api/webhooks/…'),
+        flip('Send photos with a caption', 'The world, the date and who was there, under the photo.', s.share_captioned, 'share_captioned')),
+      card('Slideshow', row('Each photo stays for', '', choice(s.slideshow_secs, [...new Set([3, 5, 8, 15, 30, s.slideshow_secs])].sort((a, b) => a - b).map(n => [n, `${n} s`]), k => set('slideshow_secs', k)))),
+      card('Frame in my world',
+        row(s.frame.dir || 'No folder yet', 'The photo goes there as frame.jpg, with frame.json about it. Your world loads it from wherever that folder is online.',
+          btn(s.frame.dir ? 'Another folder…' : 'Choose a folder…', async () => { const f = await run('pick_folder'); if (f) set('frame_dir', f); })),
+        s.frame.dir && row('Then run', 'What puts the folder online, for example: git add -A && git commit -m frame && git push. Leave it empty if the folder syncs by itself.'),
+        s.frame.dir && wide(typed(s.frame.cmd, 'frame_publish_cmd', 'Nothing')),
+        s.frame.dir && flip('With a caption', '', s.frame.captioned, 'frame_captioned')),
       card('You', row('Your names in VRChat', 'Kept off the People page. New ones are learned from VRChat’s logs.', names)),
       card('Phone',
         flip('Let my phone browse the library over Wi‑Fi', 'On your home network, while VR Gallery runs. If Windows asks about private networks, allow it.', phone.on, 'phone_enabled'),

@@ -10,6 +10,7 @@
 //!   --tray            start in the tray, without the window
 //!   --full            with --data-dir: the tray, the phone and the API too, but only for this PC
 
+mod draw;
 mod edit;
 mod files;
 mod http;
@@ -17,7 +18,9 @@ mod phone;
 mod serve;
 mod services;
 mod setup;
+mod share;
 mod shell;
+mod web;
 mod window;
 
 use serde::Serialize;
@@ -446,7 +449,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             boot, query, page, cleanup, photo, reveal, open_world, bench_done, edit::about, edit::favorite, edit::rate, edit::album_new, edit::album_add,
             edit::album_remove, edit::album_rename, edit::album_delete, edit::recycle, edit::restore, edit::open_bin, edit::drag, edit::copy,
-            edit::who, edit::tag, edit::untag, edit::convert, setup::settings, setup::set, setup::new_key, setup::pick_folder, setup::open_folder
+            edit::who, edit::tag, edit::untag, edit::convert, setup::settings, setup::set, setup::new_key, setup::pick_folder, setup::open_folder,
+            share::show_export, share::card, share::sheet, share::poster, share::discord, share::wallpaper, share::frame, share::sidecars
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

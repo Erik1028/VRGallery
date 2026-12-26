@@ -20,6 +20,8 @@ pub fn settings(g: State<Gallery>) -> Value {
         "locked": index::other_app(&g.dir), "dir": g.dir, "thumbs": thumbs, "thumb_bytes": bytes,
         "tray": s.close_to_tray, "hidden": s.start_minimized, "autostart": shell::autostart(false), "old_autostart": shell::autostart(true),
         "doors": g.services.about(&s),
+        "webhook": s.webhook, "share_captioned": s.share_captioned, "slideshow_secs": s.slideshow_secs,
+        "frame": {"dir": s.frame_dir, "cmd": s.frame_cmd, "captioned": s.frame_captioned},
         "db_bytes": std::fs::metadata(g.dir.join("vrgallery.db")).map_or(0, |m| m.len()),
     })
 }

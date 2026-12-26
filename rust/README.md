@@ -13,6 +13,10 @@ Python app is not open.
 - `app/src/window.rs` the tray icon, and the window, which is made anew each time it is wanted: in the
   tray the app is 17 MB and a quarter of a percent of one core
 
+- `app/src/share.rs` everything that leaves: Discord (`web.rs`, Windows' own web client), captioned copies,
+  contact sheets and the year in one picture (`draw.rs`, Direct2D), the desktop, the frame in the world,
+  XMP files. What it makes to keep goes into `<library>/exports` and never replaces a file there
+
 The database is read from a copy in a temporary folder; only `Writer` opens the real one.
 
 Build: `tools/gentle.py . cargo build --release` (idle priority, memory cap), or
@@ -27,13 +31,19 @@ Checks, all on a COPY of a library, never on the real one:
   figures as the Python app
 - `tools/phone_parity.py`: every address of the phone's server against the Python app's
 - `tools/phone.py`: the tray, who gets in, what a phone may change, the API
+- `tools/share.py`: sending, saving, the frame, XMP files and the slideshow, on a throwaway library with
+  a Discord of its own
 - `tools/jpg.py`: PNG to JPG against Pillow, on copies of real photos
 - `tools/look.py`, `tools/walk.py`, `tools/edit.py`: the real window with real clicks (the first two not at
   the same time on one library: a second window on it only brings the first to the front) (looking
   only, every page, editing on a throwaway library)
 
+The windows of these tests open on a desktop of their own (`tools/aside.py`), so they can run while the PC
+is in use.
+
 `config.json` is shared too, but the Python app writes its own copy of it back, so settings can only
 be changed here while it is closed. The page shows only what this app already uses.
 
 Done: grid, viewer, editing, indexing, pages, clean up, converting to JPG, settings, tray,
-phone access, API (without sending to Discord). To do: the Cyber and Windows 95 looks, iPod, sharing, backup, the installer.
+phone access, API, sharing. To do: iPod, headset import, backup, the Cyber and Windows 95 looks, first start,
+updates, the installer.

@@ -55,6 +55,7 @@ function mode(m) {
   $('levels').hidden = m !== 'photos';
   $('sort').hidden = m !== 'photos' || !!filter.deleted;
   $('size').hidden = m === 'page';
+  $('play').hidden = m !== 'photos' || !!filter.deleted;
   $('cleans').hidden = m !== 'clean';
   if (m === 'page') { grid.clear(); $('empty').hidden = true; $('chips').hidden = true; asked++; }
 }
@@ -128,8 +129,13 @@ function nav(box, items) {
 /** Something outside the window asked for a place in it. */
 async function called(where) {
   if (where === 'home') return side('home');
+  show.stop();
   await refresh(true);
-  if (where === 'newest' && info.latest) { if (!viewer.closed()) viewer.close(); await look({}, info.latest); }
+  if (where === 'slides') return show.favorites();
+  if (!info.latest) return;
+  if (!viewer.closed()) viewer.close();
+  await look({}, info.latest);
+  if (where === 'discord') act.discord(await invoke('photo', { id: info.latest }));
 }
 
 let first = '';
@@ -208,6 +214,10 @@ function sortButton() {
   $('sort').title = up ? 'Oldest first' : 'Newest first';
 }
 $('sort').onclick = () => { localStorage.sort = localStorage.sort === 'asc' ? 'desc' : 'asc'; sortButton(); load(false); };
+$('play').onclick = () => {
+  const { ids, v, flags } = grid.rows, l = grid.sel.size > 1 ? ids.map((_, i) => i).filter(i => grid.sel.has(ids[i])) : null;
+  show.start(l ? { ids: l.map(i => ids[i]), v: l.map(i => v[i]), flags: l.map(i => flags[i]) } : grid.rows, l ? 0 : Math.max(0, grid.at));
+};
 $('size').oninput = e => { grid.setSize(+e.target.value); rail.build(); localStorage.size = e.target.value; };
 
 const LEVELS = [['months', 'Months'], ['days', 'Days'], ['all', 'All']];
@@ -242,6 +252,7 @@ $('w-close').onclick = () => win.close();
 addEventListener('keydown', e => {
   if (document.querySelector('dialog[open]')) return;
   if (pop.shown) return pop.key(e);
+  if (show.on) return show.key(e);
   if (!viewer.closed()) { if (act.key(e) || (!e.ctrlKey && !e.altKey && viewer.key(e))) e.preventDefault(); return; }
   if (e.ctrlKey && e.key === 'f') { e.preventDefault(); $('search').select(); return; }
   if (e.target === $('search')) {

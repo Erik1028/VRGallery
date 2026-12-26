@@ -43,6 +43,29 @@ pub struct Settings {
     pub api_port: u16,
     #[serde(skip)]
     pub api_token: String,
+    pub slideshow_secs: u32,
+    /// Discord's address for one channel. Whoever has it can post there: it stays out of whatever is printed.
+    #[serde(skip)]
+    pub webhook: String,
+    /// Photos go out with the world, the date and the names under them.
+    pub share_captioned: bool,
+    /// Where the picture for the frame in the world goes, and what to run after it.
+    pub frame_dir: String,
+    #[serde(skip)]
+    pub frame_cmd: String,
+    pub frame_captioned: bool,
+    pub frame_px: u32,
+}
+
+/// An accent's two colours.
+pub fn accent(name: &str) -> [&'static str; 2] {
+    match name {
+        "green" => ["#34d97a", "#8ae05e"],
+        "mint" => ["#3be0a0", "#2ac0e0"],
+        "orchid" => ["#c064ff", "#ff6b9e"],
+        "amber" => ["#ffb04a", "#ff7a59"],
+        _ => ["#3d8bff", "#5ad4ff"],
+    }
 }
 
 /// One change at a time: each reads the file, changes a value and writes it back.
@@ -90,6 +113,13 @@ impl Settings {
             api_enabled: is("api_enabled"),
             api_port: port("api_port", 8771),
             api_token: key("api_token"),
+            slideshow_secs: v["slideshow_secs"].as_u64().unwrap_or(5).clamp(2, 60) as u32,
+            webhook: key("webhook_url"),
+            share_captioned: is("share_captioned"),
+            frame_dir: key("frame_dir"),
+            frame_cmd: key("frame_publish_cmd"),
+            frame_captioned: is("frame_captioned"),
+            frame_px: v["frame_max_px"].as_u64().unwrap_or(2048).clamp(256, 8192) as u32,
         }
     }
 
@@ -131,7 +161,7 @@ fn allowed(now: &Settings, key: &str, value: &Value) -> Answer<Value> {
     match key {
         "accent" => one_of(&ACCENTS),
         "palette" => one_of(&PALETTES),
-        "phone_enabled" | "phone_allow_changes" | "api_enabled" | "close_to_tray" | "start_minimized" if value.is_boolean() => Ok(value.clone()),
+        "phone_enabled" | "phone_allow_changes" | "api_enabled" | "close_to_tray" | "start_minimized" | "share_captioned" | "frame_captioned" if value.is_boolean() => Ok(value.clone()),
         "phone_port" | "api_port" => match value.as_u64() {
             Some(1024..=65535) => Ok(value.clone()),
             _ => Err("A port is a number from 1024 to 65535.".into()),
@@ -139,6 +169,24 @@ fn allowed(now: &Settings, key: &str, value: &Value) -> Answer<Value> {
         "phone_token" | "api_token" => match value.as_str() {
             Some(t) if t.len() >= 16 && t.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_".contains(&c)) => Ok(value.clone()),
             _ => Err("That is not a key.".into()),
+        },
+        "slideshow_secs" => match value.as_u64() {
+            Some(2..=60) => Ok(value.clone()),
+            _ => no(),
+        },
+        "webhook_url" => match value.as_str().map(str::trim) {
+            Some("") => Ok(json!("")),
+            Some(u) if u.starts_with("https://") && u.len() <= 400 && u.bytes().all(|c| c.is_ascii_graphic()) => Ok(json!(u)),
+            _ => Err("A webhook address starts with https:// and has no spaces in it.".into()),
+        },
+        "frame_dir" => match value.as_str().map(str::trim) {
+            Some("") => Ok(json!("")),
+            Some(d) if Path::new(d).is_absolute() => Ok(json!(d)),
+            _ => Err("That is not a folder.".into()),
+        },
+        "frame_publish_cmd" => match value.as_str().map(str::trim) {
+            Some(c) if c.len() <= 2000 && !c.contains(['\n', '\r', '\0']) => Ok(json!(c)),
+            _ => no(),
         },
         "copy_mode" => one_of(&["jpeg", "original"]),
         "jpeg_quality" => match value.as_u64() {
@@ -198,7 +246,7 @@ mod tests {
         let here = dir.to_string_lossy().into_owned();
         Settings::change(&dir, "folders", &json!(["Q:\\gone", here, here.to_uppercase()])).unwrap();
         assert_eq!(Settings::load(&dir).folders, [PathBuf::from("Q:\\gone"), dir.clone()]);
-        for (k, bad) in [("folders", json!(["Q:\\other"])), ("folders", json!([])), ("accent", json!("#fff")), ("jpeg_quality", json!(20)), ("webhook_url", json!("x")),
+        for (k, bad) in [("folders", json!(["Q:\\other"])), ("folders", json!([])), ("accent", json!("#fff")), ("jpeg_quality", json!(20)), ("webhook_url", json!("x")), ("webhook_url", json!("https://a b")), ("frame_dir", json!("here")), ("slideshow_secs", json!(1)),
             ("phone_enabled", json!(1)), ("phone_port", json!(80)), ("phone_token", json!("short")), ("api_token", json!("0123456789abcdef&x=1"))] {
             assert!(Settings::change(&dir, k, &bad).is_err(), "{k} {bad}");
         }

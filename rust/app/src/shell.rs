@@ -18,6 +18,7 @@ extern "system" {
 extern "system" {
     fn FindWindowW(class: *const u16, title: *const u16) -> *mut c_void;
     fn AllowSetForegroundWindow(process: u32) -> i32;
+    fn SystemParametersInfoW(what: u32, number: u32, data: *const c_void, how: u32) -> i32;
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -88,6 +89,12 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
         }
     };
     done.ok().map_err(|e| format!("Windows did not take it: {}", e.message()))
+}
+
+pub fn set_wallpaper(file: &Path) -> bool {
+    const SET_WALLPAPER: u32 = 0x14;
+    const KEEP_AND_TELL: u32 = 3;
+    unsafe { SystemParametersInfoW(SET_WALLPAPER, 0, wide(&file.to_string_lossy()).as_ptr().cast(), KEEP_AND_TELL) != 0 }
 }
 
 pub fn reveal(path: &str) {

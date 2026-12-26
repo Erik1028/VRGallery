@@ -19,6 +19,7 @@ function say(text, { bad, undo, label = 'Undo' } = {}) {
   box.append(t);
   while (box.children.length > 3) box.firstChild.remove();
   setTimeout(() => t.remove(), undo ? 10000 : bad ? 7000 : 3200);
+  return t;
 }
 const tell = e => say(String(e), { bad: true });
 /** Do it, and say what went wrong if something did. -> undefined then */
@@ -206,6 +207,59 @@ const act = {
     else say(freed);
   },
 
+  /* ---- to other people and other places */
+  /** Everything one photo can be sent to or made into. */
+  sending(p, x, y) {
+    pop.open(x, y, [
+      { icon: 'send', text: 'Send to Discord', act: () => act.discord(p) },
+      { icon: 'card', text: 'Save with a caption', act: () => act.saved('card', { id: p.id }, 'Saved with its caption.') },
+      { icon: 'desk', text: 'Put it on the desktop', act: async () => { const t = await run('wallpaper', { id: p.id }); if (t) say(t); } },
+      { icon: 'frame', text: 'Send to the frame in my world…', act: () => act.frame(p) },
+      { icon: 'note', text: 'Write an XMP file…', act: () => act.xmp([p.id]) },
+    ]);
+  },
+  /** Taken where not everybody could come in. */
+  closed: p => ['friends+', 'friends', 'invite+', 'invite', 'group-members'].includes(p.instance)
+    ? `It was taken in a ${INSTANCES[p.instance] || p.instance} instance: the people in it may not expect to see it elsewhere.` : '',
+  async discord(p) {
+    const { webhook } = await invoke('settings');
+    if (!webhook) return say('Set up your Discord channel in Settings first.', { bad: true, undo: () => { viewer.close(); side('settings'); }, label: 'Settings' });
+    const note = act.closed(p);
+    if (note && !await ask({ title: 'Send this photo to Discord?', text: note, ok: 'Send' })) return;
+    const wait = say('Sending to Discord…'), text = await run('discord', { id: p.id });
+    wait.remove();
+    if (text) say(text);
+  },
+  async frame(p) {
+    const { frame } = await invoke('settings');
+    if (!frame.dir) return say('Choose a folder for the frame in Settings first.', { bad: true, undo: () => { viewer.close(); side('settings'); }, label: 'Settings' });
+    if (!await ask({ title: 'Put this photo in the frame?', text: `Everyone who visits the world can see it. It goes to ${frame.dir}${frame.cmd ? ', and your command sends it on' : ''}. ${act.closed(p)}`, ok: 'Put it there' })) return;
+    const wait = frame.cmd && say('Sending it to the frame…'), text = await run('frame', { id: p.id });
+    if (wait) wait.remove();
+    if (text) say(text);
+  },
+  /** Something for the exports folder. `text`: what to say, or how to say it from the answer. */
+  async saved(what, args, text) {
+    const wait = setTimeout(() => say('Drawing it…'), 700), out = await run(what, args);
+    clearTimeout(wait);
+    if (!out) return;
+    const [name, n] = [].concat(out);
+    say(typeof text === 'function' ? text(n) : text, { undo: () => invoke('show_export', { name }), label: 'Show in folder' });
+  },
+  sheet(ids, title, sub = '') {
+    act.saved('sheet', { ids, title, sub }, n => n < ids.length ? `Contact sheet saved, with ${n} of the ${ids.length.toLocaleString('en')} on it.` : 'Contact sheet saved.');
+  },
+  async xmp(ids) {
+    const about = await run('sidecars', { ids, write: false });
+    if (!about || !about.count) return;
+    const text = `Bridge, Lightroom and darktable read the world, the people and the avatar from it. The photos themselves stay as they are.`
+      + (about.foreign ? ` ${about.foreign} already ${about.foreign === 1 ? 'has' : 'have'} one from another program; that is kept as a .bak copy.` : '')
+      + (about.twice ? ` ${about.twice} share a name with another one here and are left out.` : '');
+    if (!await ask({ title: `Write an XMP file beside ${many(about.count)}?`, text, ok: 'Write' })) return;
+    const out = await run('sidecars', { ids, write: true });
+    if (out) say(out.error ? `${out.done} of ${out.count} written: ${out.error}` : `${many(out.done, 'XMP file')} written.`, { bad: !!out.error });
+  },
+
   /** The right-click menu of one photo or a selection. */
   async menu(ids, x, y) {
     if (filter.deleted) return pop.open(x, y, [
@@ -222,6 +276,9 @@ const act = {
     const inAlbum = info.albums.find(a => a.id === filter.album_id);
     if (inAlbum) list.push({ icon: 'close', text: `Remove from ${inAlbum.name}`, act: () => act.leave(ids, inAlbum) });
     list.push(null, { icon: 'copy', text: one ? 'Copy' : 'Copy files', act: () => act.copy(ids) });
+    if (one && !one.video) list.push({ icon: 'send', text: 'Send and save…', act: () => act.sending(one, x, y) });
+    if (!one) list.push({ icon: 'sheet', text: 'Make a contact sheet', act: async () => { const first = await invoke('photo', { id: ids[0] }); act.sheet(ids, first?.world || 'VRChat', many(ids.length)); } },
+      { icon: 'note', text: 'Write XMP files…', act: () => act.xmp(ids) });
     if (all.pngs) list.push({ icon: 'shrink', text: 'Convert to JPG…', act: () => act.convert(ids) });
     if (one) {
       list.push({ icon: 'folder', text: 'Show in folder', act: () => invoke('reveal', { id: one.id }) });

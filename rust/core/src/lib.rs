@@ -5,6 +5,7 @@
 //! index.rs keeps it up to date through that.
 
 pub mod convert;
+pub mod export;
 pub mod index;
 pub mod library;
 pub mod log;

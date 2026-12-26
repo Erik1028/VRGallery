@@ -12,7 +12,7 @@ import random
 import shutil
 import socket
 import sqlite3
-import subprocess
+import aside
 import sys
 import tempfile
 import time
@@ -86,7 +86,7 @@ def main():
     db.close()
     with open(os.path.join(ours, "config.json"), "w", encoding="utf-8") as f:
         json.dump({"folders": cfg["folders"], "self_names": cfg["self_names"], "accent": cfg["accent"], "palette": cfg["palette"], "phone_enabled": True, "phone_port": port, "phone_token": KEY}, f)
-    app = subprocess.Popen([EXE, "--data-dir", ours, "--full", "--tray", "--no-index", "--bin", os.path.join(top, "bin")])
+    app = aside.Popen([EXE, "--data-dir", ours, "--full", "--tray", "--no-index", "--bin", os.path.join(top, "bin")])
     paths.set_appdir(theirs)
     pdb = Database(os.path.join(theirs, "vrgallery.db"))
     # the Python app takes a world's latest name from photos that are gone, too

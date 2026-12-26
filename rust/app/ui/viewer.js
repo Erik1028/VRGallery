@@ -39,6 +39,8 @@ class Viewer {
     $('v-album').onclick = e => under(e.currentTarget, (x, y) => act.albums([this.id], x, y));
     $('v-copy').onclick = () => act.copy([this.id]);
     $('v-trash').onclick = () => act.recycle([this.id]);
+    $('v-send').onclick = e => under(e.currentTarget, (x, y) => act.sending(this.photo, x, y));
+    $('v-play').onclick = () => show.start(this.grid.rows, this.index);
     this.heartButton = $('v-heart'); this.tagButton = $('v-tag');
     this.infoButton = $('v-info');
     this.infoButton.classList.toggle('on', el.classList.contains('info'));
@@ -103,6 +105,7 @@ class Viewer {
     this.when.textContent = whenLabel(p.taken);
     this.details(p);
     this.heart(p.favorite);
+    for (const b of ['v-send', 'v-play']) document.getElementById(b).hidden = p.video;
     this.name(false);
     this.names(p);
     this.dropVideo();

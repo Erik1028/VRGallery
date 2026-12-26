@@ -21,7 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager};
-use vrg_core::{pages::Card, thumbs, write, Filter, Library, Pages, Photo, Settings};
+use vrg_core::{pages::Card, settings, thumbs, write, Filter, Library, Pages, Photo, Settings};
 
 const PAGE: &str = include_str!("../phone/page.html");
 const ICON: &[u8] = include_bytes!("../icons/icon.png");
@@ -83,13 +83,7 @@ fn squeeze(r: &Request, mut reply: Reply) -> Reply {
 
 /// The page's colours: the look picked in Settings.
 fn theme(s: &Settings) -> Vec<(&'static str, &'static str)> {
-    let accent = match s.accent.as_str() {
-        "green" => "#34d97a",
-        "mint" => "#3be0a0",
-        "orchid" => "#c064ff",
-        "amber" => "#ffb04a",
-        _ => "#3d8bff",
-    };
+    let accent = settings::accent(&s.accent)[0];
     let [bg, text, dim, surface, surface2, border, edge, accent, star] = if s.skin == "cyber" {
         ["#0b0a0c", "#efece2", "#9c978e", "#141216", "#1b191d", "#3b2d30", "#5c3033", "#7de8ee", "#f2e34b"]
     } else if s.palette == "ember" && s.skin != "win95" {

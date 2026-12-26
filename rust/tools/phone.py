@@ -17,6 +17,7 @@ import time
 
 import aiohttp
 
+import aside
 import edit
 from edit import BIN, EXE, LIB, LOGS, PICS, TOP, sql
 from page import READY, Page, check, fails, finish
@@ -49,7 +50,7 @@ async def main():
     t0, profile = time.monotonic(), tempfile.mkdtemp(prefix="vrg-profile-")
     env = dict(os.environ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={DEBUG}", WEBVIEW2_USER_DATA_FOLDER=profile)
     args = [EXE, "--data-dir", LIB, "--full", "--bin", BIN, "--logs", LOGS]
-    app = subprocess.Popen([*args, "--tray"], env=env)
+    app = aside.Popen([*args, "--tray"], env=env)
     try:
         async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as http:
             async def ask(path, method="GET", key=KEY, port=PHONE, body=None, **h):
@@ -160,7 +161,7 @@ async def main():
             s, b = await act("album_add", ids=[6], album=999)
             check("an album that is gone", s == 409 and not b["ok"])
             s, b = await act("recycle", ids=[7, 8])
-            check("to the bin", s == 200 and sorted(b["removed"]) == [7, 8] and len(os.listdir(BIN)) == 2 and len(os.listdir(PICS)) == 22 and sql("SELECT COUNT(*) FROM photos WHERE missing=1 AND deleted_at != ''") == [(2,)])
+            check("to the bin", s == 200 and sorted(b["removed"]) == [7, 8] and len(os.listdir(BIN)) == 2 and len(os.listdir(PICS)) == 22 and sql("SELECT COUNT(*) FROM photos WHERE missing=1 AND deleted_at != ''") == [(2,)], f"{s} {b} {len(os.listdir(BIN))} {len(os.listdir(PICS))}")
 
             async def away():
                 return (await ask("/t/7"))[0].status == 404 and (await ask("/api/info"))[1]["photos"] == 22

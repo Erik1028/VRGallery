@@ -413,6 +413,36 @@ impl<'a> Pages<'a> {
     }
 
     /// `now` on this PC's clock; `live` when VRChat is running and writing the latest session.
+    /// The photos that stand for a year: favorites first, then the ones with the most people, spread
+    /// over days and worlds, and no two alike. yearreview._pick_variety.
+    pub fn best_of(&self, year: &str, want: usize) -> Vec<i64> {
+        let mut l: Vec<&Photo> = self.lib.visible().filter(|p| !p.video && p.day.starts_with(year) && p.luma.is_none_or(|l| l > 18.0)).collect();
+        l.sort_by(|a, b| (b.favorite, b.players.len(), &b.taken).cmp(&(a.favorite, a.players.len(), &a.taken)));
+        l.truncate(400);
+        let (mut picked, mut days, mut worlds, mut looks) = (Vec::new(), HashSet::new(), HashMap::<&str, usize>::new(), Vec::<u64>::new());
+        for a_day_twice in [false, true] {
+            for p in &l {
+                if picked.len() >= want {
+                    return picked;
+                }
+                let there = worlds.get(p.world_id.as_str()).copied().unwrap_or(0);
+                if picked.contains(&p.id) || (!a_day_twice && days.contains(&p.day)) || (there >= 3 && !p.world_id.is_empty()) {
+                    continue;
+                }
+                if let Some(h) = p.dhash {
+                    if looks.iter().any(|o| (h ^ o).count_ones() <= 14) {
+                        continue;
+                    }
+                    looks.push(h);
+                }
+                picked.push(p.id);
+                days.insert(&p.day);
+                *worlds.entry(&p.world_id).or_default() += 1;
+            }
+        }
+        picked
+    }
+
     pub fn home(&self, now: &str, live: impl Fn(&str) -> bool) -> Home {
         let today = now.get(..10).unwrap_or_default();
         let worlds = self.worlds();

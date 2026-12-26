@@ -74,6 +74,8 @@ try:
                {int(h["h"]): h["c"] for h in a["hours"]}, sorted((r["c"], r["instance_type"]) for r in db.instance_summary(year)), sorted((r["c"], r["region"]) for r in db.region_summary(year))),
               (b["photos"], b["bytes"], b["worlds"], b["people"], b["sessions"], tuple(b["busiest"]), [tuple(m[:2]) for m in b["months"]], ours(b["top_worlds"]), ours(b["top_people"]), ours(b["top_avatars"]) if b["top_avatars"] else [],
                {h: c for h, c in enumerate(b["hours"]) if c}, sorted((c, n) for n, c in b["instances"]), sorted((c, n) for n, c in b["regions"])))
+    from vrgallery import yearreview
+    check("the best of each year", [[r["id"] for r in yearreview._pick_variety(db.year_best_candidates(y), 9)] for y in map(int, us["stats"][0]["years"])], us["best"])
     f = db.storage_forecast()
     check("bytes per month and in PNGs", ([tuple(m) for m in f["months"]], (f["png_count"], f["png_bytes"])), ([(m[0], m[2], m[1]) for m in us["stats"][0]["months"]], tuple(us["stats"][0]["png"])))
 
