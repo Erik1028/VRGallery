@@ -7,6 +7,7 @@ use serde_json::{json, Map, Value};
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::{Mutex, PoisonError},
 };
 
 const FILE: &str = "config.json";
@@ -27,7 +28,25 @@ pub struct Settings {
     /// Copying one photo: at most this many pixels a side; 0 leaves it as it is.
     pub copy_px: u32,
     pub jpeg_quality: u8,
+    /// "modern", "cyber" or "win95".
+    pub skin: String,
+    pub close_to_tray: bool,
+    pub start_minimized: bool,
+    pub phone_enabled: bool,
+    pub phone_port: u16,
+    /// Who holds it gets in; it stays out of whatever is printed.
+    #[serde(skip)]
+    pub phone_token: String,
+    /// The phone may change things, not only look.
+    pub phone_edit: bool,
+    pub api_enabled: bool,
+    pub api_port: u16,
+    #[serde(skip)]
+    pub api_token: String,
 }
+
+/// One change at a time: each reads the file, changes a value and writes it back.
+static CHANGING: Mutex<()> = Mutex::new(());
 
 fn read(dir: &Path) -> Answer<Map<String, Value>> {
     match fs::read(dir.join(FILE)) {
@@ -44,6 +63,9 @@ impl Settings {
             let items = v[k].as_array().map(Vec::as_slice).unwrap_or_default();
             items.iter().filter_map(|x| x.as_str()).filter(|s| !s.is_empty()).map(str::to_owned).collect()
         };
+        let is = |k: &str| v[k].as_bool().unwrap_or(false);
+        let key = |k: &str| v[k].as_str().unwrap_or("").trim().to_owned();
+        let port = |k: &str, or: u16| v[k].as_u64().and_then(|n| u16::try_from(n).ok()).filter(|n| *n >= 1024).unwrap_or(or);
         let mut folders: Vec<PathBuf> = list("folders").into_iter().map(PathBuf::from).collect();
         if folders.is_empty() {
             let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
@@ -58,6 +80,16 @@ impl Settings {
             sort_desc: v["sort_desc"].as_bool().unwrap_or(true),
             copy_px: if v["copy_mode"] == "original" { 0 } else { v["copy_max_px"].as_u64().unwrap_or(2560).clamp(64, 16384) as u32 },
             jpeg_quality: v["jpeg_quality"].as_u64().unwrap_or(92).clamp(60, 100) as u8,
+            skin: v["skin"].as_str().unwrap_or("modern").to_owned(),
+            close_to_tray: v["close_to_tray"].as_bool().unwrap_or(true),
+            start_minimized: is("start_minimized"),
+            phone_enabled: is("phone_enabled"),
+            phone_port: port("phone_port", 8772),
+            phone_token: key("phone_token"),
+            phone_edit: is("phone_allow_changes"),
+            api_enabled: is("api_enabled"),
+            api_port: port("api_port", 8771),
+            api_token: key("api_token"),
         }
     }
 
@@ -66,6 +98,7 @@ impl Settings {
         if index::other_app(dir) {
             return Err("Close the old VR Gallery first: it would write its own settings over this.".into());
         }
+        let _one = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
         let value = allowed(&Self::load(dir), key, value)?;
         let mut all = read(dir)?;
         if all.get(key) == Some(&value) {
@@ -98,6 +131,15 @@ fn allowed(now: &Settings, key: &str, value: &Value) -> Answer<Value> {
     match key {
         "accent" => one_of(&ACCENTS),
         "palette" => one_of(&PALETTES),
+        "phone_enabled" | "phone_allow_changes" | "api_enabled" | "close_to_tray" | "start_minimized" if value.is_boolean() => Ok(value.clone()),
+        "phone_port" | "api_port" => match value.as_u64() {
+            Some(1024..=65535) => Ok(value.clone()),
+            _ => Err("A port is a number from 1024 to 65535.".into()),
+        },
+        "phone_token" | "api_token" => match value.as_str() {
+            Some(t) if t.len() >= 16 && t.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_".contains(&c)) => Ok(value.clone()),
+            _ => Err("That is not a key.".into()),
+        },
         "copy_mode" => one_of(&["jpeg", "original"]),
         "jpeg_quality" => match value.as_u64() {
             Some(60..=100) => Ok(value.clone()),
@@ -156,7 +198,8 @@ mod tests {
         let here = dir.to_string_lossy().into_owned();
         Settings::change(&dir, "folders", &json!(["Q:\\gone", here, here.to_uppercase()])).unwrap();
         assert_eq!(Settings::load(&dir).folders, [PathBuf::from("Q:\\gone"), dir.clone()]);
-        for (k, bad) in [("folders", json!(["Q:\\other"])), ("folders", json!([])), ("accent", json!("#fff")), ("jpeg_quality", json!(20)), ("webhook_url", json!("x"))] {
+        for (k, bad) in [("folders", json!(["Q:\\other"])), ("folders", json!([])), ("accent", json!("#fff")), ("jpeg_quality", json!(20)), ("webhook_url", json!("x")),
+            ("phone_enabled", json!(1)), ("phone_port", json!(80)), ("phone_token", json!("short")), ("api_token", json!("0123456789abcdef&x=1"))] {
             assert!(Settings::change(&dir, k, &bad).is_err(), "{k} {bad}");
         }
         fs::write(dir.join(FILE), "{ broken").unwrap();

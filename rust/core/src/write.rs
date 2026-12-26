@@ -158,6 +158,11 @@ impl Writer {
         })
     }
 
+    /// What the album is called this moment; None when it is gone.
+    pub fn album_name(&self, id: i64) -> Answer<Option<String>> {
+        self.read(|db| db.query_row("SELECT name FROM albums WHERE id=?1", [id], |r| r.get(0)).optional())
+    }
+
     pub fn album_rename(&self, id: i64, name: &str) -> Answer<()> {
         let name = album_name(name)?;
         let free = self.change(|t| {

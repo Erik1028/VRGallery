@@ -12,6 +12,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "VR Gallery (Rust preview)",
         "width": 1280,
         "height": 820,

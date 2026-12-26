@@ -28,7 +28,7 @@ const pages = {
   async fill(top = this.el.scrollTop) {
     const p = this.now, { data, v } = p.kind === 'settings' ? { data: await invoke('settings') } : await invoke('page', { kind: p.kind, arg: p.arg });
     // not under the fingers of someone typing a setting
-    if (this.now !== p || (p.kind === 'settings' && this.el.contains(document.activeElement) && document.activeElement.type === 'text')) return;
+    if (this.now !== p || (p.kind === 'settings' && this.el.contains(document.activeElement) && document.activeElement.type === 'text' && !document.activeElement.readOnly)) return;
     this.v = v;
     this.data = data;
     this.el.replaceChildren(...(data ? this[p.kind](data) : [this.none('Nobody by that name is in the library', '')]).filter(Boolean));
@@ -285,7 +285,24 @@ const pages = {
       }));
       return d;
     };
-    const paths = s.folders.map(f => f.path);
+    const sw = (on, act, locked = s.locked) => {
+      const b = make('button', 'sw' + (on ? ' on' : ''));
+      b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', on); b.disabled = locked; b.onclick = () => act(!on);
+      return b;
+    };
+    const flip = (name, note, on, key, locked) => { const b = sw(on, v => set(key, v), locked); b.dataset.k = key; b.title = name; return row(name, note, b); };
+    /** An address to copy, and a new one for whoever should not have had it. */
+    const link = (text, door, what) => {
+      const f = make('input', 'field'), r = make('div', 'link'), copy = make('button', 'btn', 'Copy');
+      Object.assign(f, { type: 'text', readOnly: true, value: text, spellcheck: false, onfocus: () => f.select() });
+      copy.onclick = () => navigator.clipboard.writeText(text).then(() => say('Link copied.'), tell);
+      r.append(f, copy, btn('New link', async () => {
+        if (!await ask({ title: 'Make a new link?', text: what, ok: 'New link' })) return;
+        await run('new_key', { door }); this.fill();
+      }));
+      return r;
+    };
+    const paths = s.folders.map(f => f.path), { phone, api } = s.doors;
     const names = make('input', 'field'), quality = make('input'), q = make('em', '', s.jpeg_quality);
     names.type = 'text'; names.value = s.names.join(', '); names.spellcheck = false; names.disabled = s.locked;
     names.onchange = () => { names.blur(); set('self_names', names.value.split(',')); };
@@ -310,9 +327,38 @@ const pages = {
         row('Copying one photo', 'What Ctrl+C puts on the clipboard.', choice(s.copy_mode, [['jpeg', 'Smaller, quick to paste'], ['original', 'Full size']], k => set('copy_mode', k))),
         row('JPG quality', 'For Convert to JPG.', slider)),
       card('You', row('Your names in VRChat', 'Kept off the People page. New ones are learned from VRChat’s logs.', names)),
+      card('Phone',
+        flip('Let my phone browse the library over Wi‑Fi', 'On your home network, while VR Gallery runs. If Windows asks about private networks, allow it.', phone.on, 'phone_enabled'),
+        phone.on && s.locked && make('div', 'note', 'The old VR Gallery answers the phone while it is open.'),
+        phone.error && make('div', 'note', phone.error),
+        phone.open && this.scan(phone.open, link(phone.open.link, 'phone', 'Every phone that used the old one has to scan the code again.')),
+        flip('Let the phone change things too', 'Favorites, ratings, albums, and moving photos to the Recycle Bin. Without it the phone can only look and download.', phone.edit, 'phone_allow_changes')),
+      card('Keys and scripts',
+        flip('Let programs on this PC ask for the newest photo', 'For a stream dock key or a script. Nothing outside this PC can reach it.', api.on, 'api_enabled'),
+        api.error && make('div', 'note', api.error),
+        api.open && link(api.open.link, 'api', 'Keys and scripts that use the old one stop working until they get the new one.'),
+        api.open && make('p', 'hint', 'Send a POST to it and the newest photo opens. /copy in place of /open puts it on the clipboard, /index looks for new photos.')),
+      card('Start',
+        flip('Stay in the tray when the window is closed', 'The phone and the keys go on working, and new photos are added.', s.tray, 'close_to_tray'),
+        flip('Start with Windows', 'In the tray, without the window.' + (s.old_autostart ? ' The old VR Gallery starts with Windows too; its own settings have the switch for that.' : ''), s.autostart, 'autostart', false),
+        flip('Start in the tray', 'Also when you start it yourself.', s.hidden, 'start_minimized')),
       card('Library', row(s.dir, `${s.thumbs.toLocaleString('en')} thumbnails, ${humanSize(s.thumb_bytes)}. Database, ${humanSize(s.db_bytes)}. Everything stays on this PC, and a copy of the database from each of the last 14 days of changes is in backups.`,
         Object.assign(btn('Open the folder', () => invoke('open_folder')), { disabled: false }))),
     ];
+  },
+  /** The code for the phone's camera, black on white whatever the theme. */
+  scan({ qr, address }, link) {
+    const box = make('div', 'scan'), side = make('div'), ns = 'http://www.w3.org/2000/svg';
+    if (qr) {
+      const svg = document.createElementNS(ns, 'svg'), p = document.createElementNS(ns, 'path');
+      svg.setAttribute('viewBox', `-3 -3 ${qr.n + 6} ${qr.n + 6}`); svg.setAttribute('shape-rendering', 'crispEdges');
+      p.setAttribute('d', qr.d);
+      svg.append(p);
+      box.append(svg);
+    }
+    side.append(make('p', '', 'Point your phone’s camera at the code. The gallery opens in its browser, and the phone remembers it from then on.'), make('p', 'at', address), link);
+    box.append(side);
+    return box;
   },
   addFolder(f) {
     return run('set', { key: 'folders', value: [...this.data.folders.map(x => x.path), f] }).then(() => this.fill());

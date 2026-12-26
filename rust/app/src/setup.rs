@@ -1,6 +1,6 @@
 //! The settings page.
 
-use crate::{edit::hwnd, me, shell, Gallery};
+use crate::{edit::hwnd, http, me, shell, Gallery};
 use serde_json::{json, Value};
 use tauri::{AppHandle, State};
 use vrg_core::{index, write::Answer, Settings};
@@ -18,15 +18,30 @@ pub fn settings(g: State<Gallery>) -> Value {
         "folders": folders, "names": me(&g, &g.lib()), "accent": s.accent, "palette": s.palette,
         "jpeg_quality": s.jpeg_quality, "copy_mode": if s.copy_px == 0 { "original" } else { "jpeg" },
         "locked": index::other_app(&g.dir), "dir": g.dir, "thumbs": thumbs, "thumb_bytes": bytes,
+        "tray": s.close_to_tray, "hidden": s.start_minimized, "autostart": shell::autostart(false), "old_autostart": shell::autostart(true),
+        "doors": g.services.about(&s),
         "db_bytes": std::fs::metadata(g.dir.join("vrgallery.db")).map_or(0, |m| m.len()),
     })
 }
 
 #[tauri::command(async)]
-pub fn set(g: State<Gallery>, key: String, value: Value) -> Answer<()> {
+pub fn set(app: AppHandle, g: State<Gallery>, key: String, value: Value) -> Answer<()> {
+    if key == "autostart" {
+        return if g.plain { Err("Not while testing.".into()) } else { shell::set_autostart(value == true) };
+    }
     Settings::change(&g.dir, &key, &value)?;
+    if key.starts_with("phone_") || key.starts_with("api_") {
+        *g.settings.write().unwrap() = Settings::load(&g.dir);
+        g.services.follow(&app);
+    }
     g.changed(key == "folders");
     Ok(())
+}
+
+/// Another key for "phone" or "api": whoever has the old one is out.
+#[tauri::command(async)]
+pub fn new_key(app: AppHandle, g: State<Gallery>, door: String) -> Answer<()> {
+    set(app, g, format!("{door}_token"), json!(http::new_key()))
 }
 
 /// Windows' own folder window. -> None when it was cancelled

@@ -7,18 +7,26 @@ Python app is not open.
 - `core/` the library without a window: reading, searching, scanning, indexing, thumbnails,
   writing (`write.rs`, after a checked daily copy in `<library>/backups`), the pages' figures (`pages.rs`)
 - `app/` the window (Tauri 2 + WebView2); the page is `app/ui`, pictures come through `vrg:`
+- `app/src/http.rs` a small web server for two doors (`services.rs`): the phone's (`phone.rs`, the page
+  is `app/phone/page.html`, the same as the Python app's `phonepage.py`) and the API for this PC.
+  Both use the Python app's ports and keys, so they stay shut while it is open
+- `app/src/window.rs` the tray icon, and the window, which is made anew each time it is wanted: in the
+  tray the app is 17 MB and a quarter of a percent of one core
 
 The database is read from a copy in a temporary folder; only `Writer` opens the real one.
 
 Build: `tools/gentle.py . cargo build --release` (idle priority, memory cap), or
 `--profile quick` while working. App flags: `--data-dir DIR`, `--no-index`, `--bin DIR`,
-`--logs DIR`, `--bench FILE` (frame times).
+`--logs DIR`, `--bench FILE` (frame times), `--tray` (start without the window). With `--data-dir` there
+is no tray icon, phone or API, so a test cannot open the real ones; `--full` brings them, for this PC only.
 
 Checks, all on a COPY of a library, never on the real one:
 
 - `cargo test --profile quick`
 - `tools/parity.py`, `tools/index.py`, `tools/pages.py`: the same questions, photos, logs and
   figures as the Python app
+- `tools/phone_parity.py`: every address of the phone's server against the Python app's
+- `tools/phone.py`: the tray, who gets in, what a phone may change, the API
 - `tools/jpg.py`: PNG to JPG against Pillow, on copies of real photos
 - `tools/look.py`, `tools/walk.py`, `tools/edit.py`: the real window with real clicks (the first two not at
   the same time on one library: a second window on it only brings the first to the front) (looking
@@ -27,5 +35,5 @@ Checks, all on a COPY of a library, never on the real one:
 `config.json` is shared too, but the Python app writes its own copy of it back, so settings can only
 be changed here while it is closed. The page shows only what this app already uses.
 
-Done: grid, viewer, editing, indexing, pages, clean up, converting to JPG, settings. To do: phone
-access, tray, API, the Cyber and Windows 95 looks, iPod, sharing, backup, the installer.
+Done: grid, viewer, editing, indexing, pages, clean up, converting to JPG, settings, tray,
+phone access, API (without sending to Discord). To do: the Cyber and Windows 95 looks, iPod, sharing, backup, the installer.

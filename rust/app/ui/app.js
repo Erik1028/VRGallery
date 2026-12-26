@@ -125,8 +125,17 @@ function nav(box, items) {
   }));
 }
 
+/** Something outside the window asked for a place in it. */
+async function called(where) {
+  if (where === 'home') return side('home');
+  await refresh(true);
+  if (where === 'newest' && info.latest) { if (!viewer.closed()) viewer.close(); await look({}, info.latest); }
+}
+
+let first = '';
 async function refresh(keep) {
   info = await invoke('boot');
+  first ||= info.go;
   const root = document.documentElement, [a, b, on] = ACCENTS[info.accent] || ACCENTS.vrblue;
   root.style.setProperty('--a', a); root.style.setProperty('--b', b); root.style.setProperty('--on', on);
   root.dataset.palette = info.palette;
@@ -301,11 +310,14 @@ level(localStorage.level || 'all');
 // while VRChat runs, home tells the time of the evening
 setInterval(() => { if (pages.now?.kind === 'home' && !document.hidden && viewer.closed()) pages.fill(); }, 60000);
 window.__TAURI__.event.listen('busy', e => busy(e.payload));
+window.__TAURI__.event.listen('say', e => say(e.payload));
+window.__TAURI__.event.listen('go', e => called(e.payload));
 window.__TAURI__.event.listen('library', () => refresh(!!(info && info.status === 'ok')));
 refresh(false).then(async function ready() {
   // the news may have come before we were listening: ask again until the library is there
   if (info.status !== 'ok') return setTimeout(async () => { if (info.status !== 'ok') await refresh(false); ready(); }, info.status ? 1500 : 60);
   if (!grid.rows.ids.length && info.photos) await load(false);
   requestAnimationFrame(() => { window.readyAt ??= performance.now(); });
+  if (first) { called(first); first = ''; }
   if (info.bench) bench();
 });

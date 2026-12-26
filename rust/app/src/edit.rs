@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager, State};
 use vrg_core::{convert, index, sig, write::Answer, Photo};
 
 /// Photos on disk that the library has not indexed yet have nothing to write to.
-fn known(g: &Gallery, ids: &[i64]) -> Answer<Vec<i64>> {
+pub fn known(g: &Gallery, ids: &[i64]) -> Answer<Vec<i64>> {
     let lib = g.lib();
     let l: Vec<i64> = ids.iter().filter_map(|&i| lib.photo(i)).map(|p| p.id).filter(|&i| i > 0).collect();
     if l.is_empty() { Err("This photo is still being added to the library. Try again in a moment.".into()) } else { Ok(l) }
@@ -98,18 +98,24 @@ pub fn album_delete(g: State<Gallery>, album: i64) -> Answer<Vec<i64>> {
 
 #[tauri::command(async)]
 pub fn recycle(g: State<Gallery>, ids: Vec<i64>) -> Answer<Value> {
-    let all = paths(&g, &ids);
+    let (done, error) = to_bin(&g, &ids);
+    g.changed(true);
+    Ok(json!({"done": done, "error": error}))
+}
+
+/// -> the photos that went, and what kept the others
+pub fn to_bin(g: &Gallery, ids: &[i64]) -> (Vec<i64>, String) {
+    let all = paths(g, ids);
     let (gone, mut error) = g.bin.recycle(&all.iter().map(|x| x.1.clone()).collect::<Vec<_>>());
     let gone: HashSet<String> = gone.into_iter().collect();
     let done: Vec<i64> = all.iter().filter(|x| gone.contains(&x.1)).map(|x| x.0).collect();
-    if let Ok(ids) = known(&g, &done) {
+    if let Ok(ids) = known(g, &done) {
         // the files are already in the bin: a note that could not be written is worth saying
         if let Err(e) = g.edit.recycled(&ids) {
             error = e;
         }
     }
-    g.changed(true);
-    Ok(json!({"done": done, "error": error}))
+    (done, error)
 }
 
 #[tauri::command(async)]
@@ -186,17 +192,21 @@ pub fn drag(app: AppHandle, g: State<Gallery>, ids: Vec<i64>) {
 /// One photo goes as a picture, several as files. -> what to say about it
 #[tauri::command(async)]
 pub fn copy(app: AppHandle, g: State<Gallery>, ids: Vec<i64>) -> Answer<String> {
+    copy_now(&app, &g, &ids)
+}
+
+pub fn copy_now(app: &AppHandle, g: &Gallery, ids: &[i64]) -> Answer<String> {
     let lib = g.lib();
     let l: Vec<&Photo> = ids.iter().filter_map(|&i| lib.photo(i)).filter(|p| !p.missing).collect();
     match l.as_slice() {
         [] => Err("There is nothing to copy.".into()),
         [p] if !p.video => {
             let max = g.settings.read().unwrap().copy_px;
-            let (w, h) = files::copy_picture(hwnd(&app), &p.path, max)?;
+            let (w, h) = files::copy_picture(hwnd(app), &p.path, max)?;
             Ok(format!("Photo copied to the clipboard ({w}×{h})."))
         }
         l => {
-            files::copy_files(hwnd(&app), &l.iter().map(|p| p.path.clone()).collect::<Vec<_>>())?;
+            files::copy_files(hwnd(app), &l.iter().map(|p| p.path.clone()).collect::<Vec<_>>())?;
             Ok(if l.len() == 1 { "Video copied to the clipboard.".into() } else { format!("{} files copied to the clipboard.", l.len()) })
         }
     }

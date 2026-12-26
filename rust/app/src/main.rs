@@ -7,12 +7,18 @@
 //!   --bin DIR         recycled photos go to this folder instead of the Recycle Bin (for testing)
 //!   --logs DIR        VRChat's logs are here (for testing)
 //!   --no-index        leave the library as it is (for testing)
+//!   --tray            start in the tray, without the window
+//!   --full            with --data-dir: the tray, the phone and the API too, but only for this PC
 
 mod edit;
 mod files;
+mod http;
+mod phone;
 mod serve;
+mod services;
 mod setup;
 mod shell;
+mod window;
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -22,7 +28,7 @@ use std::{
     sync::{mpsc, Arc, Mutex, PoisonError, RwLock},
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 use vrg_core::{
     index::{self, Indexer},
     library, log, scan,
@@ -35,6 +41,11 @@ pub struct Gallery {
     pub dir: PathBuf,
     logs: PathBuf,
     bench: Option<PathBuf>,
+    /// Only a window: no tray icon, nothing for the phone, and closing it is the end.
+    pub plain: bool,
+    /// Where the next window opens.
+    pub first: Mutex<String>,
+    pub services: services::Services,
     pub thumbs: Thumbs,
     pub edit: Writer,
     pub bin: files::Bin,
@@ -234,11 +245,13 @@ fn boot(g: State<Gallery>) -> Value {
         "bytes": lib.visible().map(|p| p.size).sum::<u64>(),
         "albums": albums,
         "bench": g.bench.is_some(),
+        "latest": lib.visible().last().map(|p| p.id),
+        "go": std::mem::take(&mut *g.first.lock().unwrap()),
     })
 }
 
 /// Every name the owner of the library goes by: from the settings and from the logs.
-fn me(g: &Gallery, lib: &Library) -> Vec<String> {
+pub fn me(g: &Gallery, lib: &Library) -> Vec<String> {
     let mut l = g.settings.read().unwrap().self_names.clone();
     l.extend(lib.own.iter().filter(|n| !l.contains(n)).cloned().collect::<Vec<_>>());
     l
@@ -396,9 +409,13 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(PathBuf::from);
     let dir = value("--data-dir").unwrap_or_else(library::default_dir);
-    let Some(_only_one) = shell::only_one(&dir) else { return };
+    let Some(called) = shell::only_one(&dir) else { return };
+    let is = |name: &str| args.iter().any(|a| a == name);
+    let elsewhere = is("--data-dir");
 
+    let plain = is("--bench") || (elsewhere && !is("--full"));
     let settings = Settings::load(&dir);
+    let hidden = !plain && (is("--tray") || settings.start_minimized);
     let (wake, woken) = mpsc::channel();
     let gallery = Gallery {
         thumbs: Thumbs::new(&dir),
@@ -407,6 +424,9 @@ fn main() {
         logs: value("--logs").unwrap_or_else(log::folder),
         wake,
         bench: value("--bench"),
+        plain,
+        first: Mutex::default(),
+        services: services::Services::new(plain, elsewhere),
         lib: Default::default(),
         settings: RwLock::new(settings),
         became: Mutex::default(),
@@ -426,9 +446,17 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             boot, query, page, cleanup, photo, reveal, open_world, bench_done, edit::about, edit::favorite, edit::rate, edit::album_new, edit::album_add,
             edit::album_remove, edit::album_rename, edit::album_delete, edit::recycle, edit::restore, edit::open_bin, edit::drag, edit::copy,
-            edit::who, edit::tag, edit::untag, edit::convert, setup::settings, setup::set, setup::pick_folder, setup::open_folder
+            edit::who, edit::tag, edit::untag, edit::convert, setup::settings, setup::set, setup::new_key, setup::pick_folder, setup::open_folder
         ])
-        .setup(|app| {
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            called.each(move || window::show(&handle, ""));
+            let tray = !plain && window::tray(app.handle()).inspect_err(|e| eprintln!("no tray icon: {e}")).is_ok();
+            if !(hidden && tray) {
+                window::show(app.handle(), "");
+            }
+            let handle = app.handle().clone();
+            std::thread::spawn(move || services::run(handle));
             let handle = app.handle().clone();
             let (looks, looked) = mpsc::channel();
             std::thread::spawn(move || watch(handle, woken, looks));
@@ -438,6 +466,16 @@ fn main() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("VR Gallery could not start");
+        .build(tauri::generate_context!())
+        .expect("VR Gallery could not start")
+        .run(|app, e| {
+            // the last window closed; Quit in the tray menu comes with a code
+            if let RunEvent::ExitRequested { api, code: None, .. } = e {
+                let g = app.state::<Gallery>();
+                let stay = !g.plain && app.tray_by_id("main").is_some() && g.settings.read().unwrap().close_to_tray;
+                if stay {
+                    api.prevent_exit();
+                }
+            }
+        });
 }

@@ -46,7 +46,7 @@ impl Pool {
 /// Files are handed over in pieces of at most this when the page asks for a range (videos).
 const PIECE: u64 = 2 << 20;
 
-fn mime(name: &str) -> &'static str {
+pub fn mime(name: &str) -> &'static str {
     match name.rsplit_once('.').map(|x| x.1.to_ascii_lowercase()).as_deref() {
         Some("png") => "image/png",
         Some("jpg" | "jpeg") => "image/jpeg",
@@ -118,7 +118,7 @@ fn file(p: &Photo, range: Option<&str>) -> std::io::Result<Response<Vec<u8>>> {
 }
 
 /// "bytes=5-9" of a file `len` long -> (5, 10)
-fn span(range: &str, len: u64) -> Option<(u64, u64)> {
+pub fn span(range: &str, len: u64) -> Option<(u64, u64)> {
     let (a, b) = range.strip_prefix("bytes=")?.split(',').next()?.trim().split_once('-')?;
     let (from, to) = match (a.parse::<u64>().ok(), b.parse::<u64>().ok()) {
         (Some(a), Some(b)) => (a, b.saturating_add(1).min(len)),

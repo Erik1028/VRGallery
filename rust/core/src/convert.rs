@@ -15,7 +15,8 @@ pub struct Made {
     pub mtime: f64,
 }
 
-fn upright(path: &Path) -> image::ImageResult<RgbImage> {
+/// The picture as it is meant to be looked at.
+pub fn upright(path: &Path) -> image::ImageResult<RgbImage> {
     let mut decoder = ImageReader::open(path)?.with_guessed_format()?.into_decoder()?;
     let turn = decoder.orientation()?;
     let mut img = DynamicImage::from_decoder(decoder)?;

@@ -1,17 +1,23 @@
 //! The few things asked of Windows itself.
 
 use std::{ffi::c_void, os::windows::process::CommandExt, path::Path, process::Command};
+use windows::{
+    core::{w, PCWSTR},
+    Win32::System::Registry::{RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ},
+};
 
 #[link(name = "kernel32")]
 extern "system" {
     fn CreateMutexW(security: *const c_void, owner: i32, name: *const u16) -> *mut c_void;
     fn GetLastError() -> u32;
+    fn CreateEventW(security: *const c_void, manual: i32, set: i32, name: *const u16) -> *mut c_void;
+    fn SetEvent(event: *mut c_void) -> i32;
+    fn WaitForSingleObject(what: *mut c_void, ms: u32) -> u32;
 }
 #[link(name = "user32")]
 extern "system" {
     fn FindWindowW(class: *const u16, title: *const u16) -> *mut c_void;
-    fn ShowWindow(window: *mut c_void, how: i32) -> i32;
-    fn SetForegroundWindow(window: *mut c_void) -> i32;
+    fn AllowSetForegroundWindow(process: u32) -> i32;
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -23,26 +29,65 @@ pub fn game_open() -> bool {
     unsafe { !FindWindowW(wide("UnityWndClass").as_ptr(), wide("VRChat").as_ptr()).is_null() }
 }
 
-/// Held for as long as the app runs.
-pub struct OnlyOne(#[allow(dead_code)] *mut c_void);
+/// Set by a second start of the app.
+pub struct Called(isize);
 
-/// One window per library; a second start brings the first one to the front.
-pub fn only_one(dir: &Path) -> Option<OnlyOne> {
+impl Called {
+    /// `f` each time someone starts the app again.
+    pub fn each(self, f: impl Fn() + Send + 'static) {
+        std::thread::spawn(move || loop {
+            const FOREVER: u32 = u32::MAX;
+            if unsafe { WaitForSingleObject(self.0 as *mut c_void, FOREVER) } != 0 {
+                return;
+            }
+            f();
+        });
+    }
+}
+
+/// One app per library; a second start calls the first one, and is None. The names it goes by are
+/// Windows' to keep for as long as the app runs.
+pub fn only_one(dir: &Path) -> Option<Called> {
     let name: String = dir.to_string_lossy().to_lowercase().replace(['\\', '/', ':'], "_");
     unsafe {
-        let m = CreateMutexW(std::ptr::null(), 0, wide(&format!("VRGalleryRust{name}")).as_ptr());
+        CreateMutexW(std::ptr::null(), 0, wide(&format!("VRGalleryRust{name}")).as_ptr());
         const ALREADY_EXISTS: u32 = 183;
-        if GetLastError() != ALREADY_EXISTS {
-            return Some(OnlyOne(m));
+        let first = GetLastError() != ALREADY_EXISTS;
+        let call = CreateEventW(std::ptr::null(), 0, 0, wide(&format!("VRGalleryRustShow{name}")).as_ptr());
+        if first {
+            return Some(Called(call as isize));
         }
-        let w = FindWindowW(std::ptr::null(), wide("VR Gallery (Rust preview)").as_ptr());
-        if !w.is_null() {
-            const RESTORE: i32 = 9;
-            ShowWindow(w, RESTORE);
-            SetForegroundWindow(w);
-        }
+        // the one started by a click may come to the front, and passes that on
+        const ANYONE: u32 = u32::MAX;
+        AllowSetForegroundWindow(ANYONE);
+        SetEvent(call);
     }
     None
+}
+
+const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+const RUN_AS: &str = "VR Gallery (Rust preview)";
+
+/// Does Windows start it? `old`: the Python app, which has an entry of its own.
+pub fn autostart(old: bool) -> bool {
+    let name = wide(if old { "VR Gallery" } else { RUN_AS });
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, PCWSTR(name.as_ptr()), RRF_RT_REG_SZ, None, None, None) }.is_ok()
+}
+
+pub fn set_autostart(on: bool) -> Result<(), String> {
+    let name = wide(RUN_AS);
+    let done = unsafe {
+        if on {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let line = wide(&format!("\"{}\" --tray", exe.display()));
+            RegSetKeyValueW(HKEY_CURRENT_USER, RUN, PCWSTR(name.as_ptr()), REG_SZ.0, Some(line.as_ptr().cast()), line.len() as u32 * 2)
+        } else if autostart(false) {
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, PCWSTR(name.as_ptr()))
+        } else {
+            return Ok(());
+        }
+    };
+    done.ok().map_err(|e| format!("Windows did not take it: {}", e.message()))
 }
 
 pub fn reveal(path: &str) {

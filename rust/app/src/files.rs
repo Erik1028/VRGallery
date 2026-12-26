@@ -20,6 +20,7 @@ use windows::{
             BHID_DataObject, Common::ITEMIDLIST, ILCreateFromPathW, ILFree, SHCreateShellItemArrayFromIDLists, SHDoDragDrop, SHFileOperationW,
             FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW,
         },
+        UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, HWND_MESSAGE, WINDOW_EX_STYLE, WINDOW_STYLE},
     },
 };
 
@@ -157,6 +158,16 @@ pub fn drag(window: HWND, paths: &[String]) {
 
 /// Everything on the clipboard is replaced by these formats.
 fn put(window: isize, formats: &[(u32, Vec<u8>)]) -> Result<(), String> {
+    // the clipboard belongs to a window; with ours closed to the tray, to one nobody sees
+    let hidden = if window == 0 { unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) }.ok() } else { None };
+    let done = put_for(hidden.map_or(window, |h| h.0 as isize), formats);
+    if let Some(h) = hidden {
+        let _ = unsafe { DestroyWindow(h) };
+    }
+    done
+}
+
+fn put_for(window: isize, formats: &[(u32, Vec<u8>)]) -> Result<(), String> {
     let say = |e: windows::core::Error| format!("The clipboard could not be used: {}", e.message());
     unsafe {
         // another program may hold it for a moment

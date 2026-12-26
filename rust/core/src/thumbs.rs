@@ -1,6 +1,6 @@
 //! Thumbnails: the ones the Python app already made, or one made here and kept in memory.
 
-use crate::library::Photo;
+use crate::{convert::upright, library::Photo};
 use image::{codecs::jpeg::JpegEncoder, imageops::FilterType, DynamicImage, GrayImage, ImageDecoder, ImageReader, RgbImage};
 use sha1::{Digest, Sha1};
 use std::{
@@ -92,6 +92,28 @@ fn jpeg(img: &RgbImage) -> image::ImageResult<Vec<u8>> {
 
 pub fn make(path: &Path) -> image::ImageResult<Vec<u8>> {
     jpeg(&small(path)?.2)
+}
+
+/// The picture at no more than `px` a side, for a smaller screen than this one.
+pub fn fit(path: &Path, px: u32, quality: u8) -> Result<Vec<u8>, String> {
+    use fast_image_resize::{images::{Image, ImageRef}, PixelType, Resizer};
+    fn say(e: impl std::fmt::Display) -> String {
+        e.to_string()
+    }
+    let mut img = upright(path).map_err(say)?;
+    let (w, h) = img.dimensions();
+    let most = w.max(h);
+    if most > px {
+        let side = |x: u32| ((f64::from(x) * f64::from(px) / f64::from(most)).round() as u32).max(1);
+        let mut less = Image::new(side(w), side(h), PixelType::U8x3);
+        Resizer::new().resize(&ImageRef::new(w, h, img.as_raw(), PixelType::U8x3).map_err(say)?, &mut less, None).map_err(say)?;
+        img = RgbImage::from_raw(less.width(), less.height(), less.into_vec()).ok_or("too small")?;
+    }
+    let mut out = Vec::new();
+    let mut e = jpeg_encoder::Encoder::new(&mut out, quality);
+    e.set_sampling_factor(jpeg_encoder::SamplingFactor::F_2_2);
+    e.encode(img.as_raw(), img.width() as u16, img.height() as u16, jpeg_encoder::ColorType::Rgb).map_err(say)?;
+    Ok(out)
 }
 
 /// Everything the library wants to know from the pixels: imaging.deep_scan.
