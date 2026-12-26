@@ -1,0 +1,18 @@
+[package]
+name = "vrg-core"
+description = "VR Gallery's library without a window: reading, searching, scanning, thumbnails"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+flate2 = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+
+[[bin]]
+name = "vrg-cli"
+path = "src/bin/cli.rs"
