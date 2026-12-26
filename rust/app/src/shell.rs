@@ -18,7 +18,7 @@ extern "system" {
     fn GetLastError() -> u32;
     fn CreateEventW(security: *const c_void, manual: i32, set: i32, name: *const u16) -> *mut c_void;
     fn SetEvent(event: *mut c_void) -> i32;
-    fn WaitForSingleObject(what: *mut c_void, ms: u32) -> u32;
+    fn WaitForMultipleObjects(n: u32, what: *const *mut c_void, all: i32, ms: u32) -> u32;
     fn GetLogicalDrives() -> u32;
     fn GetDriveTypeW(root: *const u16) -> u32;
     fn GetDiskFreeSpaceExW(dir: *const u16, ours: *mut u64, all: *mut u64, free: *mut u64) -> i32;
@@ -29,6 +29,7 @@ extern "system" {
     fn FindWindowW(class: *const u16, title: *const u16) -> *mut c_void;
     fn AllowSetForegroundWindow(process: u32) -> i32;
     fn SystemParametersInfoW(what: u32, number: u32, data: *const c_void, how: u32) -> i32;
+    fn MessageBoxW(window: *mut c_void, text: *const u16, title: *const u16, how: u32) -> i32;
 }
 
 #[link(name = "dwmapi")]
@@ -52,18 +53,25 @@ pub fn game_open() -> bool {
     unsafe { !FindWindowW(wide("UnityWndClass").as_ptr(), wide("VRChat").as_ptr()).is_null() }
 }
 
-/// Set by a second start of the app.
-pub struct Called(isize);
+pub enum Call {
+    /// The app was started again.
+    Show,
+    /// The installer wants to put another version in its place.
+    Quit,
+}
+
+/// How others reach the app that runs.
+pub struct Called([isize; 2]);
 
 impl Called {
-    /// `f` each time someone starts the app again.
-    pub fn each(self, f: impl Fn() + Send + 'static) {
+    pub fn each(self, f: impl Fn(Call) + Send + 'static) {
         std::thread::spawn(move || loop {
             const FOREVER: u32 = u32::MAX;
-            if unsafe { WaitForSingleObject(self.0 as *mut c_void, FOREVER) } != 0 {
-                return;
+            match unsafe { WaitForMultipleObjects(2, self.0.as_ptr().cast(), 0, FOREVER) } {
+                0 => f(Call::Show),
+                1 => f(Call::Quit),
+                _ => return,
             }
-            f();
         });
     }
 }
@@ -78,7 +86,9 @@ pub fn only_one(dir: &Path) -> Option<Called> {
         let first = GetLastError() != ALREADY_EXISTS;
         let call = CreateEventW(std::ptr::null(), 0, 0, wide(&format!("VRGalleryRustShow{name}")).as_ptr());
         if first {
-            return Some(Called(call as isize));
+            // installer/Setup.cs knows this name
+            let quit = CreateEventW(std::ptr::null(), 0, 0, wide(&format!("VRGalleryRustQuit{name}")).as_ptr());
+            return Some(Called([call as isize, quit as isize]));
         }
         // the one started by a click may come to the front, and passes that on
         const ANYONE: u32 = u32::MAX;
@@ -89,28 +99,72 @@ pub fn only_one(dir: &Path) -> Option<Called> {
 }
 
 const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-const RUN_AS: &str = "VR Gallery (Rust preview)";
+/// The Python app's name there too: an update in its place goes on starting with Windows.
+const RUN_AS: &str = "VR Gallery";
+/// What this app was called there before.
+const RAN_AS: [&str; 2] = ["VRChronicle", "VR Gallery (Rust preview)"];
 
-/// Does Windows start it? `old`: the Python app, which has an entry of its own.
-pub fn autostart(old: bool) -> bool {
-    let name = wide(if old { "VR Gallery" } else { RUN_AS });
-    unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, PCWSTR(name.as_ptr()), RRF_RT_REG_SZ, None, None, None) }.is_ok()
+/// The program one of the lines starts.
+fn started(key: PCWSTR, name: &str) -> Option<PathBuf> {
+    let (name, mut line, mut size) = (wide(name), [0u16; 2048], 4096u32);
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, key, PCWSTR(name.as_ptr()), RRF_RT_REG_SZ, None, Some(line.as_mut_ptr().cast()), Some(&mut size)) }.ok().ok()?;
+    let line = String::from_utf16_lossy(&line[..(size as usize / 2).saturating_sub(1)]);
+    let line = line.trim();
+    Some(match line.strip_prefix('"') {
+        Some(l) => l.split('"').next()?.into(),
+        None => line.split(" --").next()?.into(),
+    })
+}
+
+fn forget(key: PCWSTR, name: &str) -> windows::core::Result<()> {
+    unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key, PCWSTR(wide(name).as_ptr())) }.ok()
+}
+
+fn this() -> PathBuf {
+    std::env::current_exe().unwrap_or_default()
+}
+
+fn same(a: &Path, b: &Path) -> bool {
+    a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+}
+
+/// Does Windows start it?
+pub fn autostart() -> bool {
+    started(RUN, RUN_AS).is_some_and(|p| same(&p, &this()))
 }
 
 pub fn set_autostart(on: bool) -> Result<(), String> {
-    let name = wide(RUN_AS);
-    let done = unsafe {
-        if on {
-            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            let line = wide(&format!("\"{}\" --tray", exe.display()));
-            RegSetKeyValueW(HKEY_CURRENT_USER, RUN, PCWSTR(name.as_ptr()), REG_SZ.0, Some(line.as_ptr().cast()), line.len() as u32 * 2)
-        } else if autostart(false) {
-            RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, PCWSTR(name.as_ptr()))
-        } else {
-            return Ok(());
-        }
+    let done = if on {
+        let (name, line) = (wide(RUN_AS), wide(&format!("\"{}\" --tray", this().display())));
+        unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, RUN, PCWSTR(name.as_ptr()), REG_SZ.0, Some(line.as_ptr().cast()), line.len() as u32 * 2) }.ok()
+    } else if autostart() {
+        forget(RUN, RUN_AS)
+    } else {
+        return Ok(());
     };
-    done.ok().map_err(|e| format!("Windows did not take it: {}", e.message()))
+    done.map_err(|e| format!("Windows did not take it: {}", e.message()))
+}
+
+/// Lines from an earlier name of the app that start nothing any more.
+pub fn drop_dead_autostart() {
+    dead(RUN);
+}
+
+fn dead(key: PCWSTR) {
+    for name in RAN_AS {
+        // on a drive that is not there it may be back tomorrow
+        if started(key, name).is_some_and(|p| p.is_absolute() && !p.exists() && p.ancestors().last().is_some_and(Path::exists)) {
+            let _ = forget(key, name);
+        }
+    }
+}
+
+/// A question before there is a window. -> yes
+pub fn ask(text: &str) -> bool {
+    const YES_NO: u32 = 4;
+    const WARNING: u32 = 0x30;
+    const YES: i32 = 6;
+    unsafe { MessageBoxW(std::ptr::null_mut(), wide(text).as_ptr(), wide("VR Gallery").as_ptr(), YES_NO | WARNING) == YES }
 }
 
 pub fn set_wallpaper(file: &Path) -> bool {
@@ -192,9 +246,13 @@ pub fn pick_folder(window: isize) -> Option<String> {
 /// The world's page on vrchat.com. The id comes out of a file, so only the expected shape passes.
 pub fn open_world(id: &str) {
     if is_world(id) {
-        let url = format!("https://vrchat.com/home/world/{id}");
-        let _ = Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", &url]).spawn();
+        open_page(&format!("https://vrchat.com/home/world/{id}"));
     }
+}
+
+/// In the browser. Only for addresses of our own making.
+pub fn open_page(url: &str) {
+    let _ = Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", url]).spawn();
 }
 
 fn is_world(id: &str) -> bool {
@@ -211,6 +269,29 @@ mod tests {
         let t = std::time::Instant::now();
         super::run_hidden("C:\\Windows\\System32\\ping.exe".as_ref(), &["-n", "30", "127.0.0.1"], std::time::Duration::from_millis(200));
         assert!((200..5000).contains(&t.elapsed().as_millis()));
+    }
+
+    #[test]
+    fn dead_lines_go_and_others_stay() {
+        use super::*;
+        use windows::Win32::System::Registry::RegDeleteTreeW;
+        let own = wide(&format!("Software\\VRGalleryTest-{}", std::process::id()));
+        let key = PCWSTR(own.as_ptr());
+        let put = |name: &str, line: &str| {
+            let (name, line) = (wide(name), wide(line));
+            unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key, PCWSTR(name.as_ptr()), REG_SZ.0, Some(line.as_ptr().cast()), line.len() as u32 * 2) }.ok().unwrap();
+        };
+        put("VRChronicle", "\"C:\\no such\\VRChronicle.exe\" --tray");
+        put("VR Gallery (Rust preview)", "C:\\Windows\\explorer.exe --tray");
+        put("VR Gallery", "\"C:\\no such\\VRGallery.exe\" --tray");
+        put("Other", "\"C:\\no such\\Other.exe\"");
+        dead(key);
+        let left = ["VRChronicle", "VR Gallery (Rust preview)", "VR Gallery", "Other"].map(|n| started(key, n));
+        assert_eq!(left, [None, Some("C:\\Windows\\explorer.exe".into()), Some("C:\\no such\\VRGallery.exe".into()), Some("C:\\no such\\Other.exe".into())]);
+        put("VRChronicle", "\"?:\\gone\\VRChronicle.exe\"");
+        dead(key);
+        assert!(started(key, "VRChronicle").is_some(), "its drive is not there");
+        unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, key) }.ok().unwrap();
     }
 
     #[test]

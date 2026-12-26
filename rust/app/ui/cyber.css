@@ -71,6 +71,8 @@ input[type=range]:hover::-webkit-slider-thumb { background: var(--a); }
   background-repeat: no-repeat;
 }
 .tile .c { border-radius: 3px 0 6px 0; }
+.tile.run .s { font-family: var(--mono); border-radius: 3px 0 7px 0; }
+#narrows .field { border-radius: 3px 0 8px 0; }
 .tile.sel .c::before { border-color: var(--on); }
 .tile.fav .f::before { color: var(--red); }
 .tile.vid .p { border-radius: 6px 0 12px 0; background: #0b0a0ccc; }

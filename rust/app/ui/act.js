@@ -118,7 +118,7 @@ const act = {
   /** What a key or a button is about: the open photo, the selection, or the one the keyboard is on. */
   ids() {
     if (!viewer.closed()) return [viewer.id];
-    return grid.sel.size ? grid.selected() : grid.at >= 0 ? [grid.rows.ids[grid.at]] : [];
+    return grid.sel.size ? grid.selected() : grid.at >= 0 ? grid.idsAt(grid.at) : [];
   },
 
   async favorite(ids) {

@@ -36,7 +36,7 @@ fn says(e: rusqlite::Error) -> String {
 }
 
 /// `vrgallery-2026-12-26.db`: one of ours, and nothing else in that folder is touched.
-fn is_copy(name: &str) -> bool {
+pub(crate) fn is_copy(name: &str) -> bool {
     name.strip_prefix("vrgallery-").and_then(|n| n.strip_suffix(".db")).is_some_and(|d| {
         d.len() == 10 && d.bytes().enumerate().all(|(i, c)| if i == 4 || i == 7 { c == b'-' } else { c.is_ascii_digit() })
     })
@@ -55,7 +55,7 @@ fn copy_whole(db: &Connection, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn copy_first(dir: &Path, db: &Connection, day: &str) -> Answer<()> {
+pub(crate) fn copy_first(dir: &Path, db: &Connection, day: &str) -> Answer<()> {
     let fail = |e: String| format!("The library could not be backed up, so nothing was changed: {e}");
     let to = dir.join("backups");
     let file = to.join(format!("vrgallery-{day}.db"));

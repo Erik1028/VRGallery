@@ -11,7 +11,7 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    time::UNIX_EPOCH,
+    time::{Duration, Instant, UNIX_EPOCH},
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -38,6 +38,26 @@ pub fn is_video(name: &str) -> bool {
 
 fn is_media(name: &str) -> bool {
     is_video(name) || matches!(ext(name).as_str(), "png" | "jpg" | "jpeg" | "webp")
+}
+
+/// About how many photos and videos are in there; true: there are more, it stopped counting.
+pub fn count(folder: &Path, most: Duration) -> std::io::Result<(usize, bool)> {
+    let from = Instant::now();
+    let (mut n, mut todo) = (0, vec![folder.to_owned()]);
+    fs::read_dir(folder)?;
+    while let Some(dir) = todo.pop() {
+        for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            match e.file_type() {
+                Ok(k) if k.is_dir() => todo.push(e.path()),
+                Ok(k) if k.is_file() && is_media(&e.file_name().to_string_lossy()) => n += 1,
+                _ => {}
+            }
+        }
+        if from.elapsed() > most && !todo.is_empty() {
+            return Ok((n, true));
+        }
+    }
+    Ok((n, false))
 }
 
 pub fn walk(folders: &[PathBuf]) -> Scan {

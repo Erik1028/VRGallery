@@ -183,10 +183,10 @@ pub fn stamp(dir: &Path) -> Stamp {
 }
 
 /// A private copy of the database, gone again when dropped.
-struct Snapshot(PathBuf);
+pub(crate) struct Snapshot(PathBuf);
 
 impl Snapshot {
-    fn of(dir: &Path) -> std::io::Result<Self> {
+    pub(crate) fn of(dir: &Path) -> std::io::Result<Self> {
         static N: AtomicU32 = AtomicU32::new(0);
         let n = N.fetch_add(1, Ordering::Relaxed);
         let to = std::env::temp_dir().join(format!("vrgallery-read-{}-{n}", std::process::id()));
@@ -200,13 +200,17 @@ impl Snapshot {
         Ok(copy)
     }
 
+    pub(crate) fn file(&self) -> PathBuf {
+        self.0.join(DB_NAME)
+    }
+
     fn read(&self) -> Result<Library, String> {
-        let db = Connection::open(self.0.join(DB_NAME)).map_err(|e| e.to_string())?;
+        let db = Connection::open(self.file()).map_err(|e| e.to_string())?;
         let ok: String = db.query_row("PRAGMA quick_check", [], |r| r.get(0)).map_err(|e| e.to_string())?;
         if ok != "ok" {
             return Err(format!("The library's copy is damaged: {ok}"));
         }
-        read(&db).map_err(|e| format!("The library could not be read ({e}). Open it once with VR Gallery 2.24 or newer."))
+        read(&db).map_err(|e| format!("The library could not be read: {e}"))
     }
 }
 

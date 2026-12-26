@@ -25,6 +25,8 @@ const PIXELS = {
   broom: '.............kk/............kok/...........kok/..........kok/.........kok/........kok/.....kkkkk/....kyykyk/...kyyyykk/..kyykyyyk/.kyyykyyk/.kyykyyyk/kyyykyyk/kyykyyk/kkkkkk',
   search: '/.....kkkk/...kkwwwwkk/...kwccwwwk/..kwcwwwwwwk/..kwcwwwwwwk/..kwwwwwwwwk/..kwwwwwwwwk/...kwwwwwwk/...kkwwwwkkk/.....kkkk.kyk/...........kyk/............kyk/.............kk',
   sort: '//....k/....k...nnnnnn/....k/....k...nnnnn/....k/....k...nnnn/....k/..k.k.k.nnn/...kkk/....k...nn',
+  funnel: '//.kkkkkkkkkkkkkk/.kwwssssssssgk/..kwwssssssgk/...kwwssssgk/....kwwssgk/.....kwsgk/.....kwsgk/.....kwsgk/.....kwsgk/.....kwsgk/.....kwkk/.....kk',
+  dice: '//..kkkkkkkkkkkk/..kwwwwwwwwwwk/..kwkkwwwwkkwk/..kwkkwwwwkkwk/..kwwwwwwwwwwk/..kwwwwkkwwwwk/..kwwwwkkwwwwk/..kwwwwwwwwwwk/..kwkkwwwwkkwk/..kwkkwwwwkkwk/..kwwwwwwwwwwk/..kkkkkkkkkkkk',
   info: '/.....kkkkkk/...kkwwwwwwkk/..kwwwwbbwwwwk/.kwwwwwbbwwwwwk/.kwwwwwwwwwwwwk/.kwwwwbbbwwwwwk/.kwwwwwbbwwwwwk/.kwwwwwbbwwwwwk/..kwwwbbbbwwwk/...kkwwwwwwkk/.....kkkwwk/........kwk/.........kk',
   close: '////....kk....kk/.....kk..kk/......kkkk/.......kk/......kkkk/.....kk..kk/....kk....kk',
   min: '/////////....kkkkkk/....kkkkkk',
@@ -132,7 +134,7 @@ const skins = {
 
   /* ---- Windows 95 */
   /** A long page of settings is a sheet with tabs. */
-  TABS: [['General', ['Photo folders', 'Look', 'Photos', 'You']], ['Sharing', ['Discord', 'Slideshow', 'Frame in my world']], ['Copies', ['Backup', 'Headset']], ['Phone', ['Phone', 'Keys and scripts']], ['System', ['Start', 'Library']]],
+  TABS: [['General', ['Photo folders', 'Look', 'Photos', 'You']], ['Sharing', ['Discord', 'Slideshow', 'Frame in my world']], ['Copies', ['Backup', 'Headset']], ['Phone', ['Phone', 'Keys and scripts']], ['System', ['Start', 'Updates', 'Library']]],
   tab: 'General',
   sheet(cards) {
     if (!this.is('win95')) return cards;
@@ -171,13 +173,14 @@ const skins = {
         ...LEVELS.map(([l, text]) => ({ text, on: grid.level === l, off: !photos, act: () => level(l) })), null,
         { text: 'Newest first', on: !up, off: !photos, act: () => up && $('sort').click() },
         { text: 'Oldest first', on: up, off: !photos, act: () => up || $('sort').click() }, null,
+        { text: 'Narrow down', on: narrow.on, off: $('narrow').hidden, act: () => $('narrow').click() },
         { text: 'Slideshow', off: $('play').hidden, act: () => $('play').click() }];
     },
     Go: () => [
       { text: 'Back', key: 'Esc', off: !trail.length, act: () => back() }, null,
-      { text: 'Home', act: () => side('home') }, { text: 'Photos', act: () => go({}, true) }, { text: 'Favorites', act: () => go({ favorites: true }, true) }, null,
+      { text: 'Home', act: () => side('home') }, { text: 'Random day', act: () => randomDay() }, { text: 'Photos', act: () => go({}, true) }, { text: 'Favorites', act: () => go({ favorites: true }, true) }, null,
       ...['worlds', 'people', 'avatars', 'moments', 'sessions', 'stats'].map(k => ({ text: pages.names[k], act: () => side(k) }))],
-    Help: () => [{ text: 'About VR Gallery…', act: () => ask({ title: 'About VR Gallery', text: `VR Gallery ${info.version}. ${many(info.photos)}, ${humanSize(info.bytes)}. Everything stays on this PC.` }) }],
+    Help: () => [{ text: 'Look for a newer version', act: async () => { const r = await run('check_updates'); if (r) { await refresh(true); say(r.new ? `VR Gallery ${r.new} is out.` : 'This is the newest version.'); } } }, null, { text: 'About VR Gallery…', act: () => ask({ title: 'About VR Gallery', text: `VR Gallery ${info.version}. ${many(info.photos)}, ${humanSize(info.bytes)}. Everything stays on this PC.` }) }],
   },
   bar() {
     const bar = document.getElementById('mbar');

@@ -443,6 +443,15 @@ impl<'a> Pages<'a> {
         picked
     }
 
+    /// Days with enough on them to be worth going back to.
+    pub fn rich_days(&self) -> Vec<&'a str> {
+        let mut n: BTreeMap<&str, usize> = BTreeMap::new();
+        for p in self.lib.visible().filter(|p| p.day.len() == 10) {
+            *n.entry(&p.day).or_default() += 1;
+        }
+        n.into_iter().filter(|(_, n)| *n >= 5).map(|(d, _)| d).collect()
+    }
+
     pub fn home(&self, now: &str, live: impl Fn(&str) -> bool) -> Home {
         let today = now.get(..10).unwrap_or_default();
         let worlds = self.worlds();

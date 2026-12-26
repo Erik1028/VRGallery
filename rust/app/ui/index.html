@@ -16,6 +16,8 @@
 <g id="i-video"><rect x="3" y="6" width="12" height="12" rx="3"/><path d="M15 11l6-3.500v9L15 13"/></g>
 <g id="i-album"><rect x="4" y="8" width="16" height="12" rx="2.500"/><path d="M6.500 5h11M8.500 2.500h7"/></g>
 <g id="i-search"><circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/></g>
+<g id="i-funnel"><path d="M4 5h16l-6.200 7.300v5.400l-3.600 1.800v-7.200z"/></g>
+<g id="i-dice"><rect x="4" y="4" width="16" height="16" rx="3.500"/><path d="M8.500 8.500h.01M15.500 8.500h.01M12 12h.01M8.500 15.500h.01M15.500 15.500h.01" stroke-width="2.400"/></g>
 <g id="i-sort"><path d="M7 4v16M3.500 16.500L7 20l3.500-3.500M13 6h8M13 11h6M13 16h4"/></g>
 <g id="i-info"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.500M12 7.600v.1"/></g>
 <g id="i-folder"><path d="M3 7a2 2 0 012-2h4l2 2.500h8a2 2 0 012 2V17a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></g>
@@ -72,7 +74,7 @@
   <nav id="tidy"></nav>
   </div>
   <nav id="more"></nav>
-  <div id="foot"><div id="job" hidden><b></b><div class="meter"><i></i></div><p></p><button>Stop</button></div><span id="busy" hidden></span><span id="total"></span><span id="version"></span></div>
+  <div id="foot"><div id="job" hidden><b></b><div class="meter"><i></i></div><p></p><button>Stop</button></div><span id="busy" hidden></span><button id="news" title="Open its page on GitHub" hidden></button><span id="total"></span><span id="version"></span></div>
 </aside>
 
 <main>
@@ -83,6 +85,7 @@
     <div class="seg" id="cleans" hidden></div>
     <button class="btn" id="best" hidden>Keep the best</button>
     <label class="search"><svg class="i" viewBox="0 0 24 24"><use href="#i-search"/></svg><input id="search" type="text" placeholder="Search world, person, file" spellcheck="false" autocomplete="off"></label>
+    <button class="icon" id="narrow" title="Narrow down"><svg class="i" viewBox="0 0 24 24"><use href="#i-funnel"/></svg></button>
     <button class="icon" id="play" title="Slideshow"><svg class="i" viewBox="0 0 24 24"><use href="#i-play"/></svg></button>
     <button class="icon" id="sort" title="Newest first"><svg class="i" viewBox="0 0 24 24"><use href="#i-sort"/></svg></button>
     <input id="size" type="range" min="110" max="420" step="1" title="Photo size">
@@ -93,7 +96,16 @@
       <button id="w-close" title="Close"><svg class="i" viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
     </div>
   </header>
-  <div id="chips" hidden></div>
+  <div id="chips" hidden><span id="said"></span>
+    <div id="narrows" hidden>
+      <label>From<input class="field" type="date" data-f="date_from"></label>
+      <label>To<input class="field" type="date" data-f="date_to"></label>
+      <label>Instance<select class="field" data-f="instance_type"></select></label>
+      <label>Rating<select class="field" data-f="min_rating"></select></label>
+      <label>Show<select class="field" data-f="media"><option value="">Everything</option><option value="photo">Photos</option><option value="video">Videos</option></select></label>
+      <button class="chip" id="narrow-off">Clear</button>
+    </div>
+  </div>
   <div id="body">
     <div id="scroll" tabindex="0"><div id="canvas"></div></div>
     <div id="rail" aria-hidden="true"><div id="ticks"></div><i id="now"></i><b id="bubble"></b></div>

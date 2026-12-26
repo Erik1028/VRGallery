@@ -114,13 +114,20 @@ fn put_back(w: &WebviewWindow, dir: &Path) {
     }
 }
 
+pub fn leave(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        remember(&w, &app.state::<Gallery>().dir);
+    }
+    app.exit(0);
+}
+
 pub fn tray(app: &AppHandle) -> tauri::Result<()> {
     let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
     let (open, home, quit) = (item("open", "Open VR Gallery")?, item("home", "Home")?, item("quit", "Quit")?);
     let (slides, desktop) = (item("slides", "Slideshow of favorites")?, item("desktop", "Another favorite on the desktop")?);
     let line = || PredefinedMenuItem::separator(app);
     let menu = Menu::with_items(app, &[&open, &home, &line()?, &slides, &desktop, &line()?, &quit])?;
-    let mut icon = TrayIconBuilder::with_id("main").tooltip("VR Gallery (Rust preview)").menu(&menu).show_menu_on_left_click(false);
+    let mut icon = TrayIconBuilder::with_id("main").tooltip("VR Gallery").menu(&menu).show_menu_on_left_click(false);
     if let Some(i) = app.default_window_icon() {
         icon = icon.icon(i.clone());
     }
@@ -137,12 +144,7 @@ pub fn tray(app: &AppHandle) -> tauri::Result<()> {
                 }
             });
         }
-        "quit" => {
-            if let Some(w) = app.get_webview_window("main") {
-                remember(&w, &app.state::<Gallery>().dir);
-            }
-            app.exit(0);
-        }
+        "quit" => leave(app),
         _ => {}
     })
     .on_tray_icon_event(|icon, e| {

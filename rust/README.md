@@ -1,7 +1,7 @@
 # VR Gallery in Rust
 
-The rewrite of the Python app, meant to replace it. Until then the two share one library and
-can run side by side: this one edits it, and indexes new photos and VRChat's logs when the
+VR Gallery from version 3.0 on: the rewrite of the Python app, and what takes its place. The two share one
+library and can run side by side: this one edits it, and indexes new photos and VRChat's logs when the
 Python app is not open.
 
 - `core/` the library without a window: reading, searching, scanning, indexing, thumbnails,
@@ -12,6 +12,10 @@ Python app is not open.
   Both use the Python app's ports and keys, so they stay shut while it is open
 - `app/src/window.rs` the tray icon, and the window, which is made anew each time it is wanted: in the
   tray the app is 17 MB and a quarter of a percent of one core
+- `core/src/create.rs` a library's first day: makes one, takes over a folder of the app's earlier names, adds what an
+  older one lacks (after a copy). Nothing is read before the first page is answered (`onboarded`)
+- `app/src/updates.rs` asks GitHub once a day for the newest version's number and shows its page; it installs nothing
+- `installer/` `Setup.cs`, the one-file installer and uninstaller, for the C# compiler inside Windows
 
 - `app/src/share.rs` everything that leaves: Discord (`web.rs`, Windows' own web client), captioned copies,
   contact sheets and the year in one picture (`draw.rs`, Direct2D), the desktop, the frame in the world,
@@ -24,6 +28,11 @@ Build: `tools/gentle.py . cargo build --release` (idle priority, memory cap), or
 `--logs DIR`, `--bench FILE` (frame times), `--tray` (start without the window). With `--data-dir` there
 is no tray icon, phone or API, so a test cannot open the real ones; `--full` brings them, for this PC only.
 
+Release: `cargo build --release`, then `installer/make.ps1` -> `dist/VRGallerySetup.exe` (with the app inside) and
+`dist/VRGallery.exe`, the same app to run without installing. The version is the one in `Cargo.toml`. An update asks the
+running app to close through an event (`shell.rs`), moves the old files aside and brings them back if anything fails.
+It also takes the place of the Python versions (`_internal` goes with them). The library is never touched.
+
 Checks, all on a COPY of a library, never on the real one:
 
 - `cargo test --profile quick`
@@ -35,6 +44,10 @@ Checks, all on a COPY of a library, never on the real one:
   a Discord of its own
 - `tools/copying.py`: the backup, the iPod and the headset, with folders for the drives and a little adb
   server for the headset
+- `tools/fresh.py`: the first start, the news of a newer version (from a GitHub of its own), closing on the installer's word
+- `tools/narrow.py`: runs of shots folded into one tile, the filters, a random day
+- `tools/setup.py`: installing, updating (over 2.24.0 too), a failed update, uninstalling, in a throwaway folder;
+  `--full` with shortcuts and registry, only for a PC without VR Gallery
 - `tools/skins.py`: the other looks, page by page, with pictures to look at
 - `tools/jpg.py`: PNG to JPG against Pillow, on copies of real photos
 - `tools/look.py`, `tools/walk.py`, `tools/edit.py`: the real window with real clicks (the first two not at
@@ -48,8 +61,8 @@ is in use.
 be changed here while it is closed. The page shows only what this app already uses.
 
 Done: grid, viewer, editing, indexing, pages, clean up, converting to JPG, settings, tray,
-phone access, API, sharing, backup, iPod, headset import, the Cyber and Windows 95 looks. To do: first
-start, updates, the installer.
+phone access, API, sharing, backup, iPod, headset import, the Cyber and Windows 95 looks, first start,
+updates, the installer.
 
 The looks: `app/ui/skins.js` puts one on, `cyber.css` and `win95.css` hold them, over `ui.css`. A change
 shows at once; the window is told its look before the page runs, so it never opens in another one.

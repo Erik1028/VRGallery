@@ -32,7 +32,7 @@ def finish(t0):
 
 class Page:
     def __init__(self, ws, out):
-        self.ws, self.out, self.n, self.errors, self.app = ws, out, 0, [], None
+        self.ws, self.out, self.n, self.errors, self.app, self.gone = ws, out, 0, [], None, False
 
     async def call(self, method, **p):
         self.n += 1
@@ -117,7 +117,8 @@ async def window(exe, args, out, port):
             yield page
             errors = [e for e in page.errors if "favicon" not in e]
             check("no errors in the page", not errors, str(errors[:4]) if errors else "")
-            await page.ws.send_json({"id": 0, "method": "Runtime.evaluate", "params": {"expression": "win.close()"}})
+            if not page.gone:
+                await page.ws.send_json({"id": 0, "method": "Runtime.evaluate", "params": {"expression": "win.close()"}})
             for _ in range(60):
                 if app.poll() is not None:
                     break

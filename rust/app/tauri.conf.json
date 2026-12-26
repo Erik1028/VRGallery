@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "VR Gallery",
-  "version": "3.0.0-alpha.1",
-  "identifier": "vrgallery.rust.preview",
+  "version": "3.0.0",
+  "identifier": "vrgallery.desktop",
   "build": { "frontendDist": "ui" },
   "app": {
     "withGlobalTauri": true,
@@ -13,7 +13,7 @@
       {
         "label": "main",
         "create": false,
-        "title": "VR Gallery (Rust preview)",
+        "title": "VR Gallery",
         "width": 1280,
         "height": 820,
         "minWidth": 760,

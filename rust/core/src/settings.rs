@@ -60,6 +60,9 @@ pub struct Settings {
     pub backup_dir: String,
     pub backup_check: bool,
     pub adb: String,
+    /// The first question was answered: photos and logs may be read.
+    pub onboarded: bool,
+    pub check_updates: bool,
 }
 
 /// An accent's two colours.
@@ -70,6 +73,36 @@ pub fn accent(name: &str) -> [&'static str; 2] {
         "orchid" => ["#c064ff", "#ff6b9e"],
         "amber" => ["#ffb04a", "#ff7a59"],
         _ => ["#3d8bff", "#5ad4ff"],
+    }
+}
+
+/// Where VRChat puts its photos: OneDrive may have moved the pictures of this person elsewhere.
+pub fn usual_folder() -> PathBuf {
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
+    let cloud = std::env::var_os("OneDrive").map(|d| PathBuf::from(d).join("Pictures"));
+    let all: Vec<PathBuf> = [pictures(), Some(home.join("Pictures")), cloud].into_iter().flatten().map(|p| p.join("VRChat")).collect();
+    all.iter().find(|p| p.is_dir()).unwrap_or(&all[0]).clone()
+}
+
+/// What Windows calls Pictures.
+fn pictures() -> Option<PathBuf> {
+    use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHGetKnownFolderPath(id: *const [u8; 16], how: u32, who: isize, out: *mut *mut u16) -> i32;
+    }
+    #[link(name = "ole32")]
+    extern "system" {
+        fn CoTaskMemFree(what: *mut u16);
+    }
+    // {33E28130-4E1E-4676-835A-98395C3BC3BB}
+    const PICTURES: [u8; 16] = [0x30, 0x81, 0xe2, 0x33, 0x1e, 0x4e, 0x76, 0x46, 0x83, 0x5a, 0x98, 0x39, 0x5c, 0x3b, 0xc3, 0xbb];
+    let mut at = std::ptr::null_mut();
+    unsafe {
+        let ok = SHGetKnownFolderPath(&PICTURES, 0, 0, &mut at) == 0 && !at.is_null();
+        let path = ok.then(|| OsString::from_wide(std::slice::from_raw_parts(at, (0..).take_while(|i| *at.add(*i) != 0).count())));
+        CoTaskMemFree(at);
+        path.map(PathBuf::from)
     }
 }
 
@@ -96,8 +129,7 @@ impl Settings {
         let port = |k: &str, or: u16| v[k].as_u64().and_then(|n| u16::try_from(n).ok()).filter(|n| *n >= 1024).unwrap_or(or);
         let mut folders: Vec<PathBuf> = list("folders").into_iter().map(PathBuf::from).collect();
         if folders.is_empty() {
-            let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
-            folders.extend(Some(home.join("Pictures").join("VRChat")).filter(|p| p.is_dir()));
+            folders.extend(Some(usual_folder()).filter(|p| p.is_dir()));
         }
         Settings {
             folders,
@@ -128,6 +160,8 @@ impl Settings {
             backup_dir: key("backup_dir"),
             backup_check: is("backup_verify_hash"),
             adb: key("adb_path"),
+            onboarded: is("onboarded"),
+            check_updates: v["check_updates"].as_bool().unwrap_or(true),
         }
     }
 
@@ -170,7 +204,7 @@ fn allowed(now: &Settings, key: &str, value: &Value) -> Answer<Value> {
         "accent" => one_of(&ACCENTS),
         "palette" => one_of(&PALETTES),
         "skin" => one_of(&SKINS),
-        "phone_enabled" | "phone_allow_changes" | "api_enabled" | "close_to_tray" | "start_minimized" | "share_captioned" | "frame_captioned" | "backup_verify_hash" if value.is_boolean() => Ok(value.clone()),
+        "phone_enabled" | "phone_allow_changes" | "api_enabled" | "close_to_tray" | "start_minimized" | "share_captioned" | "frame_captioned" | "backup_verify_hash" | "onboarded" | "check_updates" if value.is_boolean() => Ok(value.clone()),
         "phone_port" | "api_port" => match value.as_u64() {
             Some(1024..=65535) => Ok(value.clone()),
             _ => Err("A port is a number from 1024 to 65535.".into()),
@@ -266,9 +300,12 @@ mod tests {
         Settings::change(&dir, "folders", &json!(["Q:\\gone", here, here.to_uppercase()])).unwrap();
         assert_eq!(Settings::load(&dir).folders, [PathBuf::from("Q:\\gone"), dir.clone()]);
         for (k, bad) in [("folders", json!(["Q:\\other"])), ("folders", json!([])), ("accent", json!("#fff")), ("skin", json!("win98")), ("jpeg_quality", json!(20)), ("webhook_url", json!("x")), ("webhook_url", json!("https://a b")), ("frame_dir", json!("here")), ("backup_dir", json!("here")), ("backup_dir", json!(here)), ("backup_dir", json!("Q:\\none")), ("adb_path", json!("C:\\Windows\\System32\\cmd.exe")), ("slideshow_secs", json!(1)),
-            ("phone_enabled", json!(1)), ("phone_port", json!(80)), ("phone_token", json!("short")), ("api_token", json!("0123456789abcdef&x=1"))] {
+            ("phone_enabled", json!(1)), ("onboarded", json!("yes")), ("phone_port", json!(80)), ("phone_token", json!("short")), ("api_token", json!("0123456789abcdef&x=1"))] {
             assert!(Settings::change(&dir, k, &bad).is_err(), "{k} {bad}");
         }
+        let s = Settings::load(&dir);
+        assert!(!s.onboarded && s.check_updates);
+        assert!(pictures().unwrap().is_dir() && usual_folder().ends_with("VRChat"));
         fs::write(dir.join(FILE), "{ broken").unwrap();
         assert!(Settings::change(&dir, "accent", &json!("green")).is_err());
         assert_eq!(fs::read_to_string(dir.join(FILE)).unwrap(), "{ broken", "a damaged file is left for a person to look at");

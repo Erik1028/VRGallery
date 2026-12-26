@@ -5,7 +5,8 @@ const $ = id => document.getElementById(id);
 /** Two colours, and the one for text on them. */
 const ACCENTS = { vrblue: ['#3d8bff', '#5ad4ff', '#fff', 'VR Blue'], green: ['#34d97a', '#8ae05e', '#0b1410', 'Green'], mint: ['#3be0a0', '#2ac0e0', '#0b1410', 'Mint'], orchid: ['#c064ff', '#ff6b9e', '#fff', 'Orchid'], amber: ['#ffb04a', '#ff7a59', '#1a1206', 'Amber'] };
 
-let info = null, filter = {}, asked = 0;
+/* `base`: what the view was opened with. The row of filters narrows that down. */
+let info = null, filter = {}, base = {}, asked = 0;
 const isMe = name => !!info && info.self_names.includes(name);
 const grid = new Grid($('scroll'), $('canvas'), {
   onOpen: i => { grid.select(i); viewer.open(i); }, onScroll: top => rail.follow(top), onPick: () => act.bar(),
@@ -17,7 +18,7 @@ const viewer = new Viewer($('view'), { call: invoke, grid, isMe, onFilter: f => 
 /** Where we came from: [{page, filter, top, text}], for the back button. */
 let trail = [];
 function leave() {
-  trail.push({ page: pages.now, filter, top: (pages.now ? pages.el : grid.scroll).scrollTop, text: $('search').value });
+  trail.push({ page: pages.now, filter, base, top: (pages.now ? pages.el : grid.scroll).scrollTop, text: $('search').value });
   if (trail.length > 30) trail.shift();
 }
 async function back() {
@@ -26,6 +27,7 @@ async function back() {
   if (p.page) return pages.open(p.page.kind, p.page.arg, p.top, p.text);
   pages.now = null;
   filter = p.filter;
+  base = p.base;
   $('search').value = filter.text || '';
   await load(false);
   grid.scroll.scrollTop = p.top;
@@ -36,6 +38,8 @@ function go(f, fresh) {
   if (fresh) trail = []; else leave();
   pages.now = null;
   filter = { ...f };
+  base = f;
+  narrow.on = false;
   $('search').value = filter.text || '';
   return load(false);
 }
@@ -55,7 +59,7 @@ function mode(m) {
   $('levels').hidden = m !== 'photos';
   $('sort').hidden = m !== 'photos' || !!filter.deleted;
   $('size').hidden = m === 'page';
-  $('play').hidden = m !== 'photos' || !!filter.deleted;
+  $('play').hidden = $('narrow').hidden = m !== 'photos' || !!filter.deleted;
   $('cleans').hidden = m !== 'clean';
   if (m === 'page') { grid.clear(); $('empty').hidden = true; $('chips').hidden = true; asked++; }
 }
@@ -93,10 +97,11 @@ function head() {
   $('best').textContent = best ? 'Keep the best' : 'Select all';
   $('best').title = best ? 'Selects everything but the first of each group' : '';
   if (page) return;
-  const c = $('chips');
+  narrow.show();
+  const c = $('said'), told = !main || filter.text;
   c.replaceChildren();
-  c.hidden = main && !filter.text;
-  if (!c.hidden) {
+  $('chips').hidden = !told && !narrow.on;
+  if (told) {
     const say = document.createElement('button');
     say.className = 'chip';
     say.textContent = (main ? `“${filter.text}”` : filter.label) + `  ·  ${grid.rows.ids.length.toLocaleString('en')}`;
@@ -105,6 +110,7 @@ function head() {
     say.onclick = () => go({}, true);
     c.append(say);
   }
+  if (!told && narrow.on) c.append(make('em', '', many(grid.rows.ids.length)));
   const none = !grid.rows.ids.length, bad = info.status && info.status !== 'ok';
   $('empty').hidden = !none || !info.status;
   $('empty').children[0].textContent = bad ? 'The library could not be opened' : filter.clean ? 'Nothing to clean up here' : info.photos ? 'No photos here' : 'No photos yet';
@@ -165,7 +171,8 @@ async function refresh(keep) {
   // looking at an album that is gone, or at the last thing in the bin
   if ((filter.album_id && !info.albums.some(x => x.id === filter.album_id)) || (filter.deleted && !info.deleted)) filter = {};
   $('total').textContent = `${info.photos.toLocaleString('en')} photos · ${humanSize(info.bytes)}`;
-  $('version').textContent = `Rust preview ${info.version}`;
+  $('version').textContent = `VR Gallery ${info.version}`;
+  $('news').textContent = `${info.update} is out`; $('news').hidden = !info.update;
   busy(info.busy); job(info.job);
   if (!keep) {
     grid.want = +localStorage.size || info.thumb_px;
@@ -173,6 +180,11 @@ async function refresh(keep) {
     localStorage.sort ??= info.sort_desc ? 'desc' : 'asc';
     sortButton();
   }
+  if (info.welcome && info.status === 'ok') {
+    if (pages.now?.kind !== 'welcome') await pages.open('welcome');
+    return;
+  }
+  if (pages.now?.kind === 'welcome') return go({}, true);
   if (!pages.now) await load(keep);
   else { pages.fill(); head(); }
 }
@@ -190,6 +202,46 @@ function cleaning(r) {
   for (const b of $('cleans').children) b.classList.toggle('on', b.dataset.c === filter.clean);
   return r;
 }
+/** The row of filters. What the view itself is about cannot be changed there, so its name stays true. */
+const narrow = {
+  on: false,
+  fields: [...document.querySelectorAll('#narrows [data-f]')],
+  used() { return this.fields.some(e => (filter[e.dataset.f] || '') !== (base[e.dataset.f] || '')); },
+  show() {
+    const can = !filter.clean && !filter.deleted;
+    this.on = can && (this.on || this.used());
+    $('narrow').classList.toggle('on', this.on);
+    $('narrows').hidden = !this.on;
+    $('narrow-off').hidden = !this.used();
+    for (const e of this.fields) {
+      const k = e.dataset.f;
+      e.parentNode.hidden = !!base[k] || (k === 'media' && !info.videos) || (k.startsWith('date') && !!(base.day || base.date_from || base.session_id));
+      if (document.activeElement !== e) e.value = filter[k] || '';
+    }
+  },
+  set(k, v) { filter = { ...filter, [k]: v }; if (!v) delete filter[k]; load(false); },
+  off() { for (const e of this.fields) { const k = e.dataset.f; if (base[k]) filter[k] = base[k]; else delete filter[k]; } },
+};
+for (const e of narrow.fields) e.onchange = () => {
+  const k = e.dataset.f, v = e.value;
+  // a year still being typed is 0002
+  if (k.startsWith('date') && v && v < '2000') return;
+  narrow.set(k, k === 'min_rating' ? +v : v);
+};
+narrow.fields[2].append(...[['', 'Any'], ...Object.entries(INSTANCES).filter(([k]) => k)].map(([k, t]) => new Option(t, k)));
+narrow.fields[3].append(...[0, 1, 2, 3, 4, 5].map(n => new Option(n ? '★'.repeat(n) + (n < 5 ? ' and up' : '') : 'Any', n || '')));
+$('narrow').onclick = () => {
+  narrow.on = !narrow.on;
+  if (!narrow.on && narrow.used()) { narrow.off(); return load(false); }
+  head();
+  grid.resize();
+};
+$('narrow-off').onclick = () => { narrow.off(); load(false); };
+
+async function randomDay() {
+  const day = await invoke('random_day');
+  if (day) go({ day, label: dayLabel(day) }); else say('No day has five photos yet.');
+}
 $('cleans').replaceChildren(...Object.entries(CLEAN).map(([k, [text]]) => {
   const b = make('button', '', text);
   b.dataset.c = k; b.onclick = () => { filter = { clean: k }; load(false); };
@@ -205,6 +257,7 @@ $('best').onclick = () => {
   grid.picked();
 };
 $('back').onclick = back;
+$('news').onclick = () => invoke('open_release');
 
 /** What the library is being brought up to date with. */
 function busy(text) {
@@ -259,6 +312,7 @@ $('search').oninput = e => {
   const text = e.target.value.trim();
   typing = setTimeout(() => {
     if (pages.now) { if (pages.find(text) || !text) return; return go({ text }); }
+    if (filter.clean) base = {};
     filter = filter.clean ? { text } : { ...filter, text };
     load(false);
   }, 110);
@@ -270,7 +324,7 @@ $('w-max').onclick = () => win.toggleMaximize();
 $('w-close').onclick = () => win.close();
 
 addEventListener('keydown', e => {
-  if (document.querySelector('dialog[open]')) return;
+  if (document.querySelector('dialog[open]') || pages.now?.kind === 'welcome') return;
   if (pop.shown) return pop.key(e);
   if (show.on) return show.key(e);
   if (!viewer.closed()) { if (act.key(e) || (!e.ctrlKey && !e.altKey && viewer.key(e))) e.preventDefault(); return; }
@@ -351,7 +405,7 @@ window.__TAURI__.event.listen('library', () => refresh(!!(info && info.status ==
 refresh(false).then(async function ready() {
   // the news may have come before we were listening: ask again until the library is there
   if (info.status !== 'ok') return setTimeout(async () => { if (info.status !== 'ok') await refresh(false); ready(); }, info.status ? 1500 : 60);
-  if (!grid.rows.ids.length && info.photos) await load(false);
+  if (!grid.rows.ids.length && info.photos && !pages.now) await load(false);
   requestAnimationFrame(() => { window.readyAt ??= performance.now(); });
   if (first) { called(first); first = ''; }
   if (info.bench) bench();

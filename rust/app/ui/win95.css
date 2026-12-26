@@ -100,6 +100,15 @@ nav em:not(:empty)::after { content: ')'; }
 /* ---- what stands in the middle */
 #chips { grid-area: 4 / 2 / 5 / 3; padding: 0 0 4px; gap: 4px; }
 #body { grid-area: 5 / 2 / 6 / 3; }
+[data-page="welcome"] #body { grid-area: 3 / 1 / 7 / -1; }
+[data-page="welcome"] #page { padding-top: 24px; }
+#page .hello { margin: 0 auto; }
+#narrows { gap: 4px 10px; }
+#narrows label { gap: 4px; color: #000; }
+#narrows .field { height: 21px; padding: 0 4px; color-scheme: light; font-style: normal; }
+#narrows select.field { width: 96px; padding: 2px 20px 0 4px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='17' shape-rendering='crispEdges'%3E%3Cpath fill='%23000' d='M0 0h16v17H0z'/%3E%3Cpath fill='%23dfdfdf' d='M0 0h15v16H0z'/%3E%3Cpath fill='%23808080' d='M1 1h14v15H1z'/%3E%3Cpath fill='%23fff' d='M1 1h13v14H1z'/%3E%3Cpath fill='%23c0c0c0' d='M2 2h12v13H2z'/%3E%3Cpath d='M4 7h7v1h-1v1H9v1H8v1H7v-1H6V9H5V8H4z'/%3E%3C/svg%3E") right 0 top 0 no-repeat; }
+#said em { padding: 0 6px 0 2px; color: #000; }
+.tile.run .s, .tile .s:hover { right: 4px; bottom: 4px; padding: 0 5px; background: #ffffe1; color: #000; border: 1px solid #000; font-weight: 400; line-height: 13px; }
 .chip, .chip:hover { height: 20px; padding: 0 7px; border: 0; background: #c0c0c0; box-shadow: var(--up); gap: 4px; }
 .chip.me { color: #000080; font-weight: 700; }
 #scroll, #page { background: #fff; border: 2px solid; border-image: var(--well); scrollbar-width: auto; scrollbar-color: auto; }

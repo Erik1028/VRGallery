@@ -13,7 +13,7 @@ const pages = {
   el: document.getElementById('page'),
   now: null,            // {kind, arg}
   sort: { worlds: 'most', people: 'most', avatars: 'most' },
-  names: { home: 'Home', worlds: 'Worlds', people: 'People', avatars: 'Avatars', moments: 'Moments', sessions: 'Sessions', stats: 'Statistics', settings: 'Settings' },
+  names: { home: 'Home', worlds: 'Worlds', people: 'People', avatars: 'Avatars', moments: 'Moments', sessions: 'Sessions', stats: 'Statistics', settings: 'Settings', welcome: 'Welcome' },
 
   async open(kind, arg = '', top = 0, text = '') {
     this.now = { kind, arg };
@@ -26,9 +26,15 @@ const pages = {
   },
   /** The same page with what is known now. */
   async fill(top) {
-    const p = this.now, { data, v } = p.kind === 'settings' ? { data: await invoke('settings') } : await invoke('page', { kind: p.kind, arg: p.arg });
+    const p = this.now, { data, v } = ['settings', 'welcome'].includes(p.kind) ? { data: await invoke(p.kind) } : await invoke('page', { kind: p.kind, arg: p.arg });
     // not under the fingers of someone typing a setting
     if (this.now !== p || (p.kind === 'settings' && this.el.contains(document.activeElement) && document.activeElement.type === 'text' && !document.activeElement.readOnly)) return;
+    if (p.kind === 'welcome') {
+      // a photo taken now, a folder that turns up: seen without asking
+      clearTimeout(this.again);
+      this.again = setTimeout(() => { if (this.now === p) this.fill(); }, 4000);
+      if (this.data && JSON.stringify(data) === JSON.stringify(this.data)) return;
+    }
     this.v = v;
     this.data = data;
     top ??= this.el.scrollTop;            // where it is now, not where it was when we asked
@@ -131,7 +137,7 @@ const pages = {
     if (!h.photos) return [this.none('No photos yet', 'Take one in VRChat and it shows up by itself.')];
     const figs = make('div', 'figs');
     figs.append(this.figure('photos', h.photos.toLocaleString('en'), 'photos'), this.figure('folder', humanSize(h.bytes), 'on disk'),
-      this.figure('calendar', h.days.toLocaleString('en'), 'days you took one'), this.figure('globe', h.worlds.toLocaleString('en'), 'worlds'));
+      this.figure('calendar', h.days.toLocaleString('en'), 'days you took one'), this.figure('globe', h.worlds.toLocaleString('en'), h.worlds === 1 ? 'world' : 'worlds'));
     const shelf = l => { const s = make('div', 'deck small'); s.append(...l); return s; };
     const rank = l => { const s = make('div', 'ranks'); s.append(...l); return s; };
     const row = (name, sub, value) => {
@@ -145,7 +151,12 @@ const pages = {
     if (h.people.length) cols.append(this.section('Most photographed', '', rank(h.people.map(c => row(c.name, `last seen ${short(c.last)}`, c.count.toLocaleString('en'))))));
     if (h.drifted.length) cols.append(this.section('You haven’t seen them in a while', h.drifted_total > h.drifted.length ? `${h.drifted_total} in all` : '',
       rank(h.drifted.map(d => row(d.name, `${many(d.photos)} over ${d.over.toLocaleString('en')} days`, ago(d.gone))))));
-    const today = new Date();
+    const today = new Date(), some = make('button', 'btn some');
+    some.innerHTML = icon('dice');
+    some.append('Random day');
+    some.title = 'Any day you took five photos or more';
+    some.onclick = randomDay;
+    figs.append(some);
     return [figs, h.sitting && this.sitting(h.sitting),
       h.memories.length && this.section('On this day', `${MONTHS[today.getMonth()]} ${today.getDate()}`, shelf(h.memories.map(m =>
         this.tile(m.cover, m.years === 1 ? '1 year ago' : `${m.years} years ago`, `${many(m.count)} · ${m.day.slice(0, 4)}`, () => go({ day: m.day, label: dayLabel(m.day) }))))),
@@ -266,6 +277,40 @@ const pages = {
       pair(list('Worlds', s.top_worlds, c => go({ world_id: c.key, label: c.name })), list('People', s.top_people, c => this.go('person', c.name))),
       pair(list('Avatars', s.top_avatars, c => go({ avatar: c.name, label: c.name })), plain('Instances', s.instances, INSTANCES), plain('Regions', s.regions, REGIONS)),
       !year && this.section('Storage', '', make('p', 'dim', this.pace(s)))];
+  },
+  /* ---- the first start: what will be read, from where, before any of it is */
+  welcome(w) {
+    const c = make('section', 'card-s hello'), top = make('div', 'top'), logo = make('img'), name = make('div'), foot = make('div', 'row');
+    logo.src = 'logo.png'; logo.alt = '';
+    name.append(make('b', '', 'Welcome to VR Gallery'), make('p', '', 'A photo album that remembers where you were and who was there.'));
+    top.append(logo, name);
+    const found = (ok, title, text) => {
+      const r = make('div', `found${ok ? ' ok' : ''}`), t = make('div');
+      r.innerHTML = icon(ok ? 'check' : 'info');
+      t.append(make('b', '', title), make('p', '', text));
+      r.append(t);
+      return r;
+    };
+    const some = !w.there ? 'It is not there. Take a photo in VRChat once, or choose the folder yourself.' : w.error ? `It cannot be read: ${w.error}` : `${w.more ? 'Over ' : ''}${many(w.count)} in it.`;
+    const other = make('button', 'btn', 'Another folder…'), start = make('button', 'btn main', 'Add my photos');
+    other.onclick = async () => { const f = await run('pick_folder'); if (f) { await run('set', { key: 'folders', value: [f] }); this.fill(); } };
+    start.disabled = !w.there || !!w.error;
+    start.onclick = async () => {
+      start.disabled = true;
+      // the folder on the page is the one that is read, wherever Windows puts pictures tomorrow
+      await run('set', { key: 'folders', value: [w.folder] });
+      await run('set', { key: 'onboarded', value: true });
+    };
+    foot.append(other, start);
+    c.append(top,
+      make('p', '', 'For that it reads two things on this PC: your VRChat photos, and VRChat’s own logs. The logs say which world you were in, who was there, and which avatar you wore. VRChat deletes them after a few sessions, so what they say is kept in a library of your own.'),
+      make('p', '', 'Your photos and your library stay on this PC. A photo only leaves it when you send it, and is only changed or removed when you ask for that. Once a day GitHub is asked whether there is a newer VR Gallery; Settings has the switch for it.'),
+      found(w.there && !w.error, w.folder, some),
+      found(!!w.logs, 'VRChat’s logs', w.logs ? `${w.logs} in ${w.log_dir}` : 'None yet. Worlds and people come in after your next session.'),
+      found(w.vrcx, 'VRCX, if you use it', w.vrcx ? 'It is here. With its screenshot helper on, photos carry their world and names themselves.' : 'Not here, and not needed: the logs are enough.'),
+      make('p', '', 'Closing the window leaves VR Gallery in the tray, so that no session is missed. Settings has a switch for that too.'),
+      foot);
+    return [c];
   },
   /* ---- settings: config.json is shared with the old app, which keeps its own copy while it runs */
   settings(s) {
@@ -388,8 +433,13 @@ const pages = {
         api.open && make('p', 'hint', 'Send a POST to it and the newest photo opens. /copy in place of /open puts it on the clipboard, /index looks for new photos.')),
       card('Start',
         flip('Stay in the tray when the window is closed', 'The phone and the keys go on working, and new photos are added.', s.tray, 'close_to_tray'),
-        flip('Start with Windows', 'In the tray, without the window.' + (s.old_autostart ? ' The old VR Gallery starts with Windows too; its own settings have the switch for that.' : ''), s.autostart, 'autostart', false),
+        flip('Start with Windows', 'In the tray, without the window.', s.autostart, 'autostart', false),
         flip('Start in the tray', 'Also when you start it yourself.', s.hidden, 'start_minimized')),
+      card('Updates',
+        row(`This is VR Gallery ${s.version}`, info.update ? `${info.update} is out.` : '',
+          info.update ? Object.assign(make('button', 'btn main', 'Open its page'), { onclick: () => invoke('open_release') })
+            : Object.assign(make('button', 'btn', 'Look now'), { onclick: async e => { e.target.disabled = true; const r = await run('check_updates'); if (r && !r.new) say('This is the newest version.'); await refresh(true); this.fill(); } })),
+        flip('Look for a newer version once a day', 'GitHub is asked for its number. Nothing about you or your photos goes with the question.', s.check_updates, 'check_updates')),
       card('Library', row(s.dir, `${s.thumbs.toLocaleString('en')} thumbnails, ${humanSize(s.thumb_bytes)}. Database, ${humanSize(s.db_bytes)}. Everything stays on this PC, and a copy of the database from each of the last 14 days of changes is in backups.`,
         Object.assign(btn('Open the folder', () => invoke('open_folder')), { disabled: false }))),
     ])];

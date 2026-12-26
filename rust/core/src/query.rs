@@ -34,6 +34,25 @@ fn contains(hay: &str, needle: &str) -> bool {
     n.is_empty() || h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
 }
 
+/// Shots taken seconds apart, somebody lining a pose up: [the first one's place, how many], in the order they are
+/// shown. The Python app's rule: three or more within 30 seconds of each other on one day, twelve at the most.
+pub fn runs(photos: &[&Photo]) -> Vec<(u32, u32)> {
+    const GAP: u64 = 30_000;
+    let at: Vec<Option<i64>> = photos.iter().map(|p| crate::log::millis(&p.taken)).collect();
+    let (mut out, mut i) = (Vec::new(), 0);
+    while i < photos.len() {
+        let mut j = i + 1;
+        while j < photos.len() && j - i < 12 && photos[j].day == photos[i].day && matches!((at[j - 1], at[j]), (Some(a), Some(b)) if a.abs_diff(b) <= GAP) {
+            j += 1;
+        }
+        if j - i >= 3 {
+            out.push((i as u32, (j - i) as u32));
+        }
+        i = j;
+    }
+    out
+}
+
 impl Library {
     pub fn query(&self, f: &Filter) -> Vec<&Photo> {
         // names are looked up once, not once per photo
@@ -115,5 +134,21 @@ mod tests {
         assert_eq!(ids(r#"{"date_from":"2026-08-02","media":"photo"}"#), [2]);
         assert!(serde_json::from_str::<Filter>(r#"{"txt":"typo"}"#).is_err());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn runs_of_shots() {
+        let shot = |day: &str, time: &str| Photo { day: day.into(), taken: if time.is_empty() { String::new() } else { format!("{day}T{time}.000") }, ..Default::default() };
+        let of = |l: &[Photo]| runs(&l.iter().collect::<Vec<_>>());
+        let day = "2026-08-02";
+        assert_eq!(of(&[]), []);
+        assert_eq!(of(&[shot(day, "12:00:00"), shot(day, "12:00:30")]), [], "two are no run");
+        // either way round, up to 30 seconds between two of them
+        assert_eq!(of(&[shot(day, "12:01:00"), shot(day, "12:00:30"), shot(day, "12:00:00"), shot(day, "11:59:29")]), [(0, 3)]);
+        // midnight ends one, and so does a photo nobody knows the time of
+        assert_eq!(of(&[shot("2026-08-03", "00:00:05"), shot(day, "23:59:58"), shot(day, "23:59:50")]), []);
+        assert_eq!(of(&[shot(day, "12:00:00"), shot(day, ""), shot(day, "12:00:01"), shot(day, "12:00:02"), shot(day, "12:00:03")]), [(2, 3)]);
+        let long: Vec<Photo> = (0..27).map(|s| shot(day, &format!("12:00:{s:02}"))).collect();
+        assert_eq!(of(&long), [(0, 12), (12, 12), (24, 3)]);
     }
 }

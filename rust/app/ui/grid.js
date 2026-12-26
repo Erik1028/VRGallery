@@ -23,7 +23,9 @@ function monthLabel(day) {
 class Grid {
   constructor(scroll, canvas, on) {
     Object.assign(this, { scroll, canvas }, on);     // onOpen, onScroll, onPick, onHeart, onDrag, onMenu
-    this.rows = { ids: [], v: [], flags: [], rating: [], days: [] };
+    this.rows = { ids: [], v: [], flags: [], rating: [], days: [], runs: [] };
+    this.runs = new Map();     // first photo of a run -> how many
+    this.open = new Set();     // runs laid out again: the id of a photo in each
     this.level = 'all';
     this.want = 176;
     this.at = -1;              // the photo the keyboard is on
@@ -41,17 +43,18 @@ class Grid {
       if (h) return this.toggleAll(this.sections[h.section]);
       const t = e.target.closest('.tile');
       if (!t) return this.clear();
-      if (e.target.className === 'f') this.onHeart(t.index);
+      if (e.target.className === 'f') this.onHeart(this.face(t.index));
+      else if (e.target.className === 's') this.fold(t.index);
       else if (e.shiftKey) this.reach(t.index);
       else if (e.ctrlKey || e.target.className === 'c' || this.sel.size || this.pickOnly) this.toggle(t.index);
-      else this.onOpen(t.index);
+      else this.onOpen(this.face(t.index));
     });
     canvas.addEventListener('contextmenu', e => {
       const t = e.target.closest('.tile');
       if (!t) return;
       const id = this.rows.ids[t.index];
       if (!this.sel.has(id)) { this.clear(); this.point(t.index); }
-      this.onMenu(this.sel.size ? this.selected() : [id], e.clientX, e.clientY);
+      this.onMenu(this.sel.size ? this.selected() : this.idsAt(t.index), e.clientX, e.clientY);
     });
     // the page's own drag stops here; Windows' takes over with the real files
     canvas.addEventListener('dragstart', e => {
@@ -59,7 +62,7 @@ class Grid {
       const t = e.target.closest('.tile');
       if (!t || this.pickOnly) return;
       const id = this.rows.ids[t.index];
-      this.onDrag(this.sel.has(id) ? this.selected() : [id]);
+      this.onDrag(this.sel.has(id) ? this.selected() : this.idsAt(t.index));
     });
   }
 
@@ -83,14 +86,15 @@ class Grid {
   selected() { const l = this.rows.ids.filter(id => this.sel.has(id)); return localStorage.sort === 'asc' ? l : l.reverse(); }
   picked() {
     this.canvas.classList.toggle('picking', this.sel.size > 0);
-    for (const [i, t] of this.live) t.classList.toggle('sel', this.sel.has(this.rows.ids[i]));
+    for (const [i, t] of this.live) t.classList.toggle('sel', this.idsAt(i).every(id => this.sel.has(id)));
     this.onPick();
   }
   clear() { if (this.sel.size) { this.sel.clear(); this.picked(); } }
   all() { this.sel = new Set(this.rows.ids); this.picked(); }
   toggle(i) {
-    const id = this.rows.ids[i];
-    if (!this.sel.delete(id)) this.sel.add(id);
+    i = this.lead(i);
+    const ids = this.idsAt(i), on = !ids.every(id => this.sel.has(id));
+    for (const id of ids) if (on) this.sel.add(id); else this.sel.delete(id);
     this.pivot = i;
     this.point(i);
     this.picked();
@@ -103,13 +107,15 @@ class Grid {
   /** Shift: everything from the last photo touched to this one. */
   reach(i) {
     if (this.pivot < 0) this.pivot = this.at >= 0 ? this.at : i;
-    for (let k = Math.min(i, this.pivot); k <= Math.max(i, this.pivot); k++) this.sel.add(this.rows.ids[k]);
+    const to = Math.max(i, this.pivot);
+    for (let k = Math.min(i, this.pivot); k < to + this.folded(this.lead(to)); k++) this.sel.add(this.rows.ids[k]);
     this.point(i);
     this.picked();
   }
   /** The keyboard's place, without scrolling. */
   point(i) {
     this.live.get(this.at)?.classList.remove('at');
+    i = this.lead(i);
     this.at = i;
     this.live.get(i)?.classList.add('at');
   }
@@ -120,7 +126,9 @@ class Grid {
     this.draw(true);
   }
   drop(ids) {
-    const gone = new Set(ids), r = this.rows, out = { raw: r.raw, ids: [], v: [], flags: [], rating: [], days: [] };
+    const gone = new Set(ids), r = this.rows, out = { raw: r.raw, ids: [], v: [], flags: [], rating: [], days: [], runs: [] }, kept = [0];
+    for (const id of r.ids) kept.push(kept.at(-1) + (gone.has(id) ? 0 : 1));
+    for (const [a, n] of r.runs || []) if (kept[a + n] - kept[a] >= 3) out.runs.push([kept[a], kept[a + n] - kept[a]]);
     let i = 0;
     for (const [d, n] of r.days) {
       let left = 0;
@@ -173,11 +181,24 @@ class Grid {
     this.step = this.th + GAP;
     this.pad = PAD; this.gap = GAP; this.headH = HEAD;
 
+    // by the day, a run of shots is one tile until it is opened
+    const ids = this.rows.ids, runs = this.level === 'days' && !raw ? this.rows.runs || [] : [];
+    this.runs = new Map(runs);
+    this.shut = new Set(runs.filter(([a, n]) => !this.open.size || !ids.slice(a, a + n).some(id => this.open.has(id))).map(r => r[0]));
+
     const sections = [];
-    let first = 0, y = flat ? PAD : 4;
+    let first = 0, y = flat ? PAD : 4, r = 0;
     const add = (label, day, n) => {
-      const rows = Math.ceil(n / this.cols);
-      sections.push({ label, day, first, n, y, body: y + HEAD, end: y + HEAD + rows * this.step });
+      let cells = null, from = first;          // the photo each tile stands for, where that is not simply the next one
+      for (; r < runs.length && runs[r][0] < first + n; r++) {
+        if (!this.shut.has(runs[r][0])) continue;
+        cells ||= [];
+        while (from <= runs[r][0]) cells.push(from++);
+        from = runs[r][0] + runs[r][1];
+      }
+      if (cells) while (from < first + n) cells.push(from++);
+      const m = cells ? cells.length : n, rows = Math.ceil(m / this.cols);
+      sections.push({ label, day, first, n, m, cells, y, body: y + HEAD, end: y + HEAD + rows * this.step });
       y += HEAD + rows * this.step + (HEAD ? 6 : 0);
       first += n;
     };
@@ -196,6 +217,7 @@ class Grid {
       flush();
     }
     this.sections = sections;
+    if (this.at >= 0 && this.at < ids.length) this.at = this.lead(this.at);
     this.total = y + PAD;
     this.canvas.style.height = this.total + 'px';
 
@@ -213,16 +235,51 @@ class Grid {
     }
     return lo;
   }
-  sectionOf(i) {
+  sectionOf(i) { return this.sections[this.sectionNo(i)]; }
+  sectionNo(i) {
     let lo = 0, hi = this.sections.length - 1;
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
       if (this.sections[mid].first <= i) lo = mid; else hi = mid - 1;
     }
-    return this.sections[lo];
+    return lo;
+  }
+
+  /* ---- a photo's place among all of them (i) and its tile's in the section (k) */
+  slot(s, i) {
+    if (!s.cells) return i - s.first;
+    let lo = 0, hi = s.m - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (s.cells[mid] <= i) lo = mid; else hi = mid - 1;
+    }
+    return lo;
+  }
+  cell(s, k) { return s.cells ? s.cells[k] : s.first + k; }
+  /** The photo whose tile this one is on. */
+  lead(i) {
+    const s = this.sectionOf(i);
+    return s ? this.cell(s, this.slot(s, i)) : i;
+  }
+  /** How many photos a tile stands for. */
+  folded(i) { return this.shut.has(i) ? this.runs.get(i) : 1; }
+  idsAt(i) { return this.rows.ids.slice(i, i + this.folded(i)); }
+  /** The one a run shows: the last taken. You press the button until you have the one you wanted. */
+  face(i) { return localStorage.sort === 'asc' ? i + this.folded(i) - 1 : i; }
+  fold(i) {
+    const ids = this.rows.ids.slice(i, i + this.runs.get(i));
+    this.around(() => { if (this.shut.has(i)) this.open.add(ids[0]); else for (const id of ids) this.open.delete(id); });
+    this.point(i);
+  }
+  /** So many tiles on, through the days. */
+  walk(i, d) {
+    let n = this.sectionNo(i), k = this.slot(this.sections[n], i) + d;
+    while (k < 0 && n) k += this.sections[--n].m;
+    while (k >= this.sections[n].m && n < this.sections.length - 1) k -= this.sections[n++].m;
+    return this.cell(this.sections[n], Math.min(this.sections[n].m - 1, Math.max(0, k)));
   }
   place(i) {
-    const s = this.sectionOf(i), k = i - s.first;
+    const s = this.sectionOf(i), k = this.slot(s, i);
     return { x: this.pad + (k % this.cols) * (this.tw + this.gap), y: s.body + Math.floor(k / this.cols) * this.step };
   }
   /** The first photo of the row at a height. */
@@ -230,7 +287,7 @@ class Grid {
     const s = this.sections[this.sectionAt(y)];
     if (!s) return -1;
     const row = Math.max(0, Math.floor((y - s.body) / this.step));
-    return s.first + Math.min(row * this.cols, s.n - 1);
+    return this.cell(s, Math.min(row * this.cols, s.m - 1));
   }
   dayOf(i) {
     let lo = 0, hi = this.dayStarts.length - 1;
@@ -259,8 +316,8 @@ class Grid {
       const sec = this.sections[s];
       if (sec.label) heads.add(s);
       const r0 = Math.max(0, Math.floor((from - sec.body) / this.step));
-      const r1 = Math.min(Math.ceil(sec.n / this.cols) - 1, Math.floor((to - sec.body) / this.step));
-      for (let k = r0 * this.cols; k < Math.min(sec.n, (r1 + 1) * this.cols); k++) keep.add(sec.first + k);
+      const r1 = Math.min(Math.ceil(sec.m / this.cols) - 1, Math.floor((to - sec.body) / this.step));
+      for (let k = r0 * this.cols; k < Math.min(sec.m, (r1 + 1) * this.cols); k++) keep.add(this.cell(sec, k));
     }
     for (const [i, t] of this.live) if (all || !keep.has(i)) { this.live.delete(i); this.spare.push(t); }
     if (all) {
@@ -292,7 +349,7 @@ class Grid {
     this.onScroll(top);
   }
 
-  src(i) { return `${PICS}/t/${this.rows.ids[i]}?v=${this.rows.v[i]}`; }
+  src(i) { i = this.face(i); return `${PICS}/t/${this.rows.ids[i]}?v=${this.rows.v[i]}`; }
 
   make() {
     const t = document.createElement('div'), img = document.createElement('img');
@@ -303,17 +360,19 @@ class Grid {
     t.img = img;
     t.draggable = true;
     t.append(img);
-    for (const c of ['f', 'p', 'n', 'c']) { const b = document.createElement('i'); b.className = c; t.append(b); }
+    for (const c of ['f', 'p', 'n', 's', 'c']) { const b = document.createElement('i'); b.className = c; t.append(b); }
     this.canvas.append(t);
     return t;
   }
 
   fill(t, i) {
-    const { x, y } = this.place(i), f = this.rows.flags[i], src = this.src(i);
+    const { x, y } = this.place(i), on = this.face(i), f = this.rows.flags[on], src = this.src(i), run = this.runs.get(i);
     t.index = i;
     t.style.cssText = `transform:translate(${x}px,${y}px);width:${this.tw}px;height:${this.th}px`;
-    t.className = 'tile' + (f & 1 ? ' fav' : '') + (f & 2 ? ' vid' : '') + (f & 4 ? ' new' : '') + (i === this.at ? ' at' : '') + (this.sel.has(this.rows.ids[i]) ? ' sel' : '');
-    t.dataset.stars = '★'.repeat(this.rows.rating[i]);
+    t.className = 'tile' + (f & 1 ? ' fav' : '') + (f & 2 ? ' vid' : '') + (f & 4 ? ' new' : '') + (i === this.at ? ' at' : '') + (this.idsAt(i).every(id => this.sel.has(id)) ? ' sel' : '') + (run ? this.shut.has(i) ? ' run' : ' run open' : '');
+    const badge = t.children[4];
+    if (run) { badge.dataset.n = run; badge.title = this.shut.has(i) ? `${run} shots in a row: show them all` : 'Fold these together again'; }
+    t.dataset.stars = '★'.repeat(this.rows.rating[on]);
     if (t.src !== src) {
       t.src = src;
       t.img.classList.remove('in');
@@ -327,7 +386,7 @@ class Grid {
     if (i < 0 || i >= this.rows.ids.length) return;
     const old = this.live.get(this.at);
     if (old) old.classList.remove('at');
-    this.at = i;
+    this.at = i = this.lead(i);
     const y = this.place(i).y, top = this.scroll.scrollTop;
     if (centre && (y < top || y + this.th > top + this.height)) this.scroll.scrollTop = y - (this.height - this.th) / 2;
     else if (y - this.headH < top) this.scroll.scrollTop = Math.max(0, y - this.headH - this.pad);
@@ -346,8 +405,8 @@ class Grid {
     const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -this.cols, ArrowDown: this.cols, PageUp: -page, PageDown: page }[k];
     if (k === 'Home') this.select(0);
     else if (k === 'End') this.select(n - 1);
-    else if (by) this.select(this.at < 0 ? Math.max(0, this.indexAt(this.scroll.scrollTop)) : Math.min(n - 1, Math.max(0, this.at + by)));
-    else if (k === 'Enter' && this.at >= 0 && !this.pickOnly) this.onOpen(this.at);
+    else if (by) this.select(this.at < 0 ? Math.max(0, this.indexAt(this.scroll.scrollTop)) : this.walk(this.at, by));
+    else if (k === 'Enter' && this.at >= 0 && !this.pickOnly) this.onOpen(this.face(this.at));
     else if (k === ' ' && this.at >= 0) this.toggle(this.at);
     else return false;
     if (shift && this.at !== was) this.reach(this.at);
@@ -356,7 +415,7 @@ class Grid {
 
   /** Where a photo is on screen, for the viewer to grow out of. */
   rect(i) {
-    const t = this.live.get(i);
+    const t = this.sections.length && this.live.get(this.lead(i));
     return t ? t.getBoundingClientRect() : null;
   }
 }

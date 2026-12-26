@@ -9,6 +9,7 @@
 //!   --logs DIR        VRChat's logs are here (for testing)
 //!   --no-index        leave the library as it is (for testing)
 //!   --tray            start in the tray, without the window
+//!   --releases URL    ask this address for new versions (for testing)
 //!   --full            with --data-dir: the tray, the phone and the API too, but only for this PC
 
 mod copying;
@@ -23,6 +24,7 @@ mod services;
 mod setup;
 mod share;
 mod shell;
+mod updates;
 mod web;
 mod window;
 
@@ -36,6 +38,7 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 use vrg_core::{
+    create,
     index::{self, Indexer},
     library, log, scan,
     pages::Card,
@@ -52,6 +55,9 @@ pub struct Gallery {
     /// A library given by hand, as tests do: what belongs to the real one is left alone.
     pub elsewhere: bool,
     pub ipod: Option<PathBuf>,
+    pub releases: Option<String>,
+    /// The number of a newer version, if there is one.
+    pub update: Mutex<String>,
     pub job: copying::Job,
     /// Where the next window opens.
     pub first: Mutex<String>,
@@ -101,6 +107,11 @@ fn watch(app: AppHandle, wake: mpsc::Receiver<bool>, looks: mpsc::Sender<scan::S
     let mut found = scan::Scan::default();
     let (mut base, mut seen) = (Library::default(), None);
     let mut walked: Option<Instant> = None;
+    while let Err(e) = create::ready(&g.dir) {
+        *g.status.lock().unwrap() = e;
+        let _ = app.emit("library", ());
+        let _ = wake.recv_timeout(Duration::from_secs(2));
+    }
     loop {
         edit::note_later(&g);
         let now = library::stamp(&g.dir);
@@ -132,7 +143,9 @@ fn watch(app: AppHandle, wake: mpsc::Receiver<bool>, looks: mpsc::Sender<scan::S
         if dirty && !(walked.is_none() && !found.roots.is_empty()) {
             show(&app, &base, &mut fresh, &found);
         }
-        if seen.is_some() && walked.is_none_or(|t| t.elapsed() > Duration::from_secs(4)) {
+        // before the first question is answered nothing is read, neither photos nor logs
+        let asked = g.settings.read().unwrap().onboarded || !base.photos.is_empty();
+        if asked && seen.is_some() && walked.is_none_or(|t| t.elapsed() > Duration::from_secs(4)) {
             let folders = g.settings.read().unwrap().folders.clone();
             let look = scan::walk(&folders);
             if walked.is_none() || look != found {
@@ -260,6 +273,8 @@ fn boot(g: State<Gallery>) -> Value {
         "bytes": lib.visible().map(|p| p.size).sum::<u64>(),
         "albums": albums,
         "bench": g.bench.is_some(),
+        "welcome": !s.onboarded && lib.photos.is_empty(),
+        "update": *g.update.lock().unwrap(),
         "latest": lib.visible().last().map(|p| p.id),
         "go": std::mem::take(&mut *g.first.lock().unwrap()),
     })
@@ -332,6 +347,8 @@ struct Rows {
     rating: Vec<u8>,
     /// runs of the same day: [day, how many]
     days: Vec<(String, u32)>,
+    /// shots taken seconds apart: [the first one's place, how many]
+    runs: Vec<(u32, u32)>,
     /// ids that are others now
     became: Vec<(i64, i64)>,
     /// on the cleanup page: what each run is, instead of days
@@ -346,6 +363,7 @@ impl Rows {
             flags: found.iter().map(|p| u8::from(p.favorite) | u8::from(p.video) << 1 | u8::from(p.id < 0) << 2).collect(),
             rating: found.iter().map(|p| p.rating).collect(),
             days: Vec::new(),
+            runs: Vec::new(),
             became: g.became.lock().unwrap().iter().map(|(a, b)| (*a, *b)).collect(),
             groups: Vec::new(),
         }
@@ -374,7 +392,17 @@ fn query(g: State<Gallery>, filter: Filter) -> Rows {
             _ => days.push((p.day.clone(), 1)),
         }
     }
-    Rows { days, ..Rows::of(&g, &found) }
+    Rows { days, runs: vrg_core::query::runs(&found), ..Rows::of(&g, &found) }
+}
+
+/// Some day with enough photos on it, "" when there is none.
+#[tauri::command]
+fn random_day(g: State<Gallery>) -> String {
+    let lib = g.lib();
+    let days = Pages::new(&lib, &[]).rich_days();
+    let mut dice = [0u8; 4];
+    let _ = getrandom::fill(&mut dice);
+    days.get(u32::from_le_bytes(dice) as usize % days.len().max(1)).map_or_else(String::new, |d| (*d).to_owned())
 }
 
 #[tauri::command]
@@ -425,6 +453,13 @@ fn main() {
     let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(PathBuf::from);
     let dir = value("--data-dir").unwrap_or_else(library::default_dir);
     let Some(called) = shell::only_one(&dir) else { return };
+    if tauri::webview_version().is_err() {
+        // part of Windows 11, and of most Windows 10
+        if shell::ask("VR Gallery draws its window with Microsoft Edge WebView2, and this PC does not have it.\n\nOpen Microsoft's page to get it? Start VR Gallery again afterwards.") {
+            shell::open_page("https://go.microsoft.com/fwlink/p/?LinkId=2124703");
+        }
+        return;
+    }
     let is = |name: &str| args.iter().any(|a| a == name);
     let elsewhere = is("--data-dir");
 
@@ -442,6 +477,8 @@ fn main() {
         plain,
         elsewhere,
         ipod: value("--ipod"),
+        releases: value("--releases").map(|u| u.to_string_lossy().into_owned()),
+        update: Mutex::default(),
         job: copying::Job::default(),
         first: Mutex::default(),
         services: services::Services::new(plain, elsewhere),
@@ -463,15 +500,26 @@ fn main() {
             pool.run(move || responder.respond(serve::answer(&app.state::<Gallery>(), &request)));
         })
         .invoke_handler(tauri::generate_handler![
-            boot, query, page, cleanup, photo, reveal, open_world, bench_done, edit::about, edit::favorite, edit::rate, edit::album_new, edit::album_add,
+            boot, query, random_day, page, cleanup, photo, reveal, open_world, bench_done, edit::about, edit::favorite, edit::rate, edit::album_new, edit::album_add,
             edit::album_remove, edit::album_rename, edit::album_delete, edit::recycle, edit::restore, edit::open_bin, edit::drag, edit::copy,
-            edit::who, edit::tag, edit::untag, edit::convert, setup::settings, setup::set, setup::new_key, setup::pick_folder, setup::open_folder, pixels::pixel_font,
+            edit::who, edit::tag, edit::untag, edit::convert, setup::settings, setup::welcome, setup::set, updates::check_updates, updates::open_release, setup::new_key, setup::pick_folder, setup::open_folder, pixels::pixel_font,
             share::show_export, share::card, share::sheet, share::poster, share::discord, share::wallpaper, share::frame, share::sidecars,
             copying::stop_job, copying::backup_plan, copying::backup_last, copying::backup_run, copying::ipods, copying::to_ipod, copying::headset_look, copying::headset_run
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
-            called.each(move || window::show(&handle, ""));
+            called.each(move |call| match call {
+                shell::Call::Show => window::show(&handle, ""),
+                shell::Call::Quit => window::leave(&handle),
+            });
+            let g = app.state::<Gallery>();
+            if !plain && !elsewhere {
+                shell::drop_dead_autostart();
+            }
+            if g.releases.is_some() || !(plain || elsewhere) {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || updates::run(handle));
+            }
             let tray = !plain && window::tray(app.handle()).inspect_err(|e| eprintln!("no tray icon: {e}")).is_ok();
             if !(hidden && tray) {
                 window::show(app.handle(), "");

@@ -3,7 +3,8 @@
 use crate::{edit::hwnd, http, me, shell, window, Gallery};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, State};
-use vrg_core::{index, write::Answer, Settings};
+use std::{path::Path, time::Duration};
+use vrg_core::{index, log, scan, settings::usual_folder, write::Answer, Settings};
 
 #[tauri::command(async)]
 pub fn settings(g: State<Gallery>) -> Value {
@@ -18,7 +19,7 @@ pub fn settings(g: State<Gallery>) -> Value {
         "folders": folders, "names": me(&g, &g.lib()), "accent": s.accent, "palette": s.palette, "skin": s.skin,
         "jpeg_quality": s.jpeg_quality, "copy_mode": if s.copy_px == 0 { "original" } else { "jpeg" },
         "locked": index::other_app(&g.dir), "dir": g.dir, "thumbs": thumbs, "thumb_bytes": bytes,
-        "tray": s.close_to_tray, "hidden": s.start_minimized, "autostart": shell::autostart(false), "old_autostart": shell::autostart(true),
+        "tray": s.close_to_tray, "hidden": s.start_minimized, "autostart": shell::autostart(), "check_updates": s.check_updates, "version": env!("CARGO_PKG_VERSION"),
         "doors": g.services.about(&s),
         "webhook": s.webhook, "share_captioned": s.share_captioned, "slideshow_secs": s.slideshow_secs,
         "frame": {"dir": s.frame_dir, "cmd": s.frame_cmd, "captioned": s.frame_captioned},
@@ -45,6 +46,19 @@ pub fn set(app: AppHandle, g: State<Gallery>, key: String, value: Value) -> Answ
     }
     g.changed(key == "folders");
     Ok(())
+}
+
+/// What the first page tells: where photos and logs were found.
+#[tauri::command(async)]
+pub fn welcome(g: State<Gallery>) -> Value {
+    let folder = Settings::load(&g.dir).folders.into_iter().next().unwrap_or_else(usual_folder);
+    let (count, more, error) = match scan::count(&folder, Duration::from_secs(1)) {
+        Ok((n, more)) => (n, more, String::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (0, false, String::new()),
+        Err(e) => (0, false, e.to_string()),
+    };
+    let vrcx = std::env::var_os("APPDATA").is_some_and(|d| Path::new(&d).join("VRCX").is_dir());
+    json!({"folder": folder, "there": folder.is_dir(), "count": count, "more": more, "error": error, "logs": log::find(&g.logs).len(), "log_dir": g.logs, "vrcx": vrcx})
 }
 
 /// Another key for "phone" or "api": whoever has the old one is out.
