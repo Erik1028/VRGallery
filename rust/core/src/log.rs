@@ -25,6 +25,8 @@ pub struct Stay {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Session {
     pub id: i64,
+    /// The log it was in; only filled in when it comes from the library.
+    pub file: String,
     pub world_id: String,
     pub world: String,
     pub start: String,

@@ -24,6 +24,8 @@ pub struct Filter {
     pub sort_asc: bool,
     /// What the app moved to the Recycle Bin instead, the latest first.
     pub deleted: bool,
+    /// Only these.
+    pub ids: Vec<i64>,
 }
 
 /// SQLite's LIKE '%needle%': upper and lower case are the same for ASCII letters only.
@@ -41,9 +43,11 @@ impl Library {
         } else {
             self.names.iter().map(|n| contains(n, &f.text)).collect()
         };
+        let only: std::collections::HashSet<i64> = f.ids.iter().filter_map(|&i| self.photo(i)).map(|p| p.id).collect();
         let keep = |p: &&Photo| -> bool {
             let is = |want: &str, have: &str| want.is_empty() || want == have;
             (if f.deleted { p.in_bin() } else { !p.missing })
+                && (f.ids.is_empty() || only.contains(&p.id))
                 && (!f.favorites || p.favorite)
                 && is(&f.world_id, &p.world_id)
                 && is(&f.day, &p.day)

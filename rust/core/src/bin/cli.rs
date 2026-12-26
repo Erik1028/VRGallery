@@ -5,10 +5,11 @@
 //!   vrg-cli <library folder> scan                                 -> what the disk adds and takes away
 //!   vrg-cli <library folder> meta                                 -> per photo, what its file says
 //!   vrg-cli <library folder> sigs                                 -> are our colour fingerprints the stored ones?
+//!   vrg-cli <library folder> pages <now, 2026-12-26T05:40:00>     -> everything the pages show, as JSON
 //!   vrg-cli <library folder> index [folder with logs]             -> one pass of the indexer. WRITES into that library
 
 use std::{io::BufRead, path::Path, time::Instant};
-use vrg_core::{index::{self, Indexer}, library::Settings, log, meta, scan, thumbs::Thumbs, Filter, Library, Writer};
+use vrg_core::{index::{self, Indexer}, library::Settings, log, meta, scan, thumbs::Thumbs, Filter, Library, Pages, Writer};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -81,7 +82,17 @@ fn main() {
                 println!("pass {turn}: {r:?} in {:.1} s", t.elapsed().as_secs_f32());
             }
         }
-        _ => eprintln!("queries, thumbs, scan, meta, sigs or index"),
+        "pages" => {
+            let me = Settings::load(dir).self_names;
+            let g = Pages::new(&lib, &me);
+            let clean: Vec<_> = ["dark", "bursts", "doubles", "large"].iter().map(|w| g.cleanup(w)).collect();
+            let people: Vec<_> = g.people().iter().take(25).filter_map(|c| g.person(&c.name)).collect();
+            let years: Vec<_> = [""].into_iter().map(str::to_owned).chain(g.stats("").years).map(|y| g.stats(&y)).collect();
+            let all = serde_json::json!({"worlds": g.worlds(), "people": g.people(), "avatars": g.avatars(), "moments": g.moments(), "visits": g.visits(),
+                "stats": years, "persons": people, "clean": clean, "home": g.home(more.first().map_or("", String::as_str), |_| false)});
+            println!("{all}");
+        }
+        _ => eprintln!("queries, thumbs, scan, meta, sigs, pages or index"),
     }
     eprintln!("{what} in {:.0?}", t.elapsed());
 }

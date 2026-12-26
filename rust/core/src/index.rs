@@ -228,7 +228,7 @@ impl<'a> Indexer<'a> {
             while let Some(r) = rows.next()? {
                 let s = |i| r.get::<_, Option<String>>(i).map(Option::unwrap_or_default);
                 at.insert(r.get::<_, i64>(0)?, sessions.len());
-                sessions.push(log::Session { id: r.get(0)?, world_id: s(1)?, world: s(2)?, start: s(3)?, end: s(4)?, instance: s(5)?, region: s(6)?, players: Vec::new() });
+                sessions.push(log::Session { id: r.get(0)?, file: String::new(), world_id: s(1)?, world: s(2)?, start: s(3)?, end: s(4)?, instance: s(5)?, region: s(6)?, players: Vec::new() });
             }
             let mut q = db.prepare("SELECT session_id, name, user_id, join_at, leave_at FROM session_players WHERE join_at IS NOT NULL ORDER BY rowid")?;
             let mut rows = q.query([])?;
@@ -483,9 +483,10 @@ fn set_people<'p>(t: &Connection, id: i64, people: impl Iterator<Item = (&'p str
 
 /// Everyone who logged in on this PC, as far as the logs told; the settings have only the ones the
 /// Python app wrote there.
-const OWN_NAMES: &str = "own_names";
+pub const OWN_NAMES: &str = "own_names";
 
 fn own_names(db: &Connection) -> rusqlite::Result<BTreeSet<String>> {
+    // (Library reads the same)
     Ok(get_meta(db, OWN_NAMES)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
 }
 

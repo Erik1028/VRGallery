@@ -1,6 +1,7 @@
 //! The library in memory: every photo, who was there, the albums.
 
-use rusqlite::{types::ValueRef, Connection, Row};
+use crate::log::{Session, Stay};
+use rusqlite::{types::ValueRef, Connection, OptionalExtension, Row};
 use std::{
     collections::HashMap,
     fs,
@@ -91,6 +92,9 @@ pub struct Photo {
     pub missing: bool,
     /// When the app put it in the Recycle Bin.
     pub deleted: String,
+    /// Average brightness, 0 to 255, and the fingerprint for finding doubles; None until looked into.
+    pub luma: Option<f64>,
+    pub dhash: Option<u64>,
 }
 
 impl Photo {
@@ -111,6 +115,14 @@ pub struct Library {
     pub photos: Vec<Photo>,
     pub albums: Vec<Album>,
     pub names: Vec<String>,
+    /// From VRChat's logs.
+    pub sessions: Vec<Session>,
+    /// Avatar changes: (when, who, avatar).
+    pub worn: Vec<(String, String, String)>,
+    /// User id -> the name the latest photo has them under.
+    pub known_as: HashMap<String, u32>,
+    /// Who logged in on this PC.
+    pub own: Vec<String>,
     name_ids: HashMap<String, u32>,
     by_id: HashMap<i64, usize>,
 }
@@ -264,7 +276,7 @@ fn read(db: &Connection) -> rusqlite::Result<Library> {
     let mut q = db.prepare(
         "SELECT id, path, filename, taken_at, day, width, height, filesize, mtime, world_id, world_name, \
          meta_source, favorite, rating, avatar_name, session_id, instance_type, region, is_video, \
-         author_name, missing, deleted_at FROM photos",
+         author_name, missing, deleted_at, luma, dhash FROM photos",
     )?;
     let mut rows = q.query([])?;
     while let Some(r) = rows.next()? {
@@ -291,13 +303,16 @@ fn read(db: &Connection) -> rusqlite::Result<Library> {
             author: text(r, 19)?,
             missing: int(r, 20)? != 0,
             deleted: text(r, 21)?,
+            luma: r.get::<_, Option<f64>>(22).unwrap_or(None),
+            dhash: u64::from_str_radix(&text(r, 23)?, 16).ok(),
             ..Default::default()
         });
     }
     lib.sort();
 
+    let mut seen: HashMap<String, String> = HashMap::new();
     for (sql, tags) in [
-        ("SELECT photo_id, name FROM photo_players ORDER BY rowid", false),
+        ("SELECT photo_id, name, user_id FROM photo_players ORDER BY rowid", false),
         ("SELECT photo_id, name, x, y, w, h FROM photo_tags ORDER BY id", true),
     ] {
         let mut q = db.prepare(sql)?;
@@ -316,6 +331,14 @@ fn read(db: &Connection) -> rusqlite::Result<Library> {
                     p.frames.push(frame);
                 } else {
                     p.players.push(n);
+                    let user = text(r, 2)?;
+                    if !user.is_empty() && !p.missing {
+                        let latest = seen.entry(user.clone()).or_default();
+                        if p.taken >= *latest {
+                            latest.clone_from(&p.taken);
+                            lib.known_as.insert(user, n);
+                        }
+                    }
                 }
             }
         }
@@ -333,6 +356,41 @@ fn read(db: &Connection) -> rusqlite::Result<Library> {
             lib.photos[i].albums.push(album);
         }
     }
+
+    let some = |r: &Row, i: usize| text(r, i).map(|t| Some(t).filter(|t| !t.is_empty()));
+    let mut at = HashMap::new();
+    let mut q = db.prepare("SELECT id, log_file, world_id, world_name, start_at, COALESCE(end_at, start_at), instance_type, region FROM sessions WHERE start_at IS NOT NULL ORDER BY start_at")?;
+    let mut rows = q.query([])?;
+    while let Some(r) = rows.next()? {
+        at.insert(int(r, 0)?, lib.sessions.len());
+        lib.sessions.push(Session {
+            id: int(r, 0)?,
+            file: text(r, 1)?,
+            world_id: text(r, 2)?,
+            world: text(r, 3)?,
+            start: text(r, 4)?,
+            end: text(r, 5)?,
+            instance: text(r, 6)?,
+            region: text(r, 7)?,
+            players: Vec::new(),
+        });
+    }
+    let mut q = db.prepare("SELECT session_id, name, user_id, join_at, leave_at FROM session_players ORDER BY rowid")?;
+    let mut rows = q.query([])?;
+    while let Some(r) = rows.next()? {
+        if let Some(&i) = at.get(&int(r, 0)?) {
+            let name = text(r, 1)?;
+            lib.name_id(&name);
+            lib.sessions[i].players.push(Stay { name, user: some(r, 2)?, join: text(r, 3)?, leave: some(r, 4)? });
+        }
+    }
+    let mut q = db.prepare("SELECT at, player, avatar FROM avatar_events ORDER BY at")?;
+    let mut rows = q.query([])?;
+    while let Some(r) = rows.next()? {
+        lib.worn.push((text(r, 0)?, text(r, 1)?, text(r, 2)?));
+    }
+    let own: Option<String> = db.query_row("SELECT value FROM meta WHERE key=?1", [crate::index::OWN_NAMES], |r| r.get(0)).optional()?;
+    lib.own = own.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
     Ok(lib)
 }
 
@@ -360,6 +418,10 @@ pub(crate) mod tests {
             CREATE UNIQUE INDEX idx_tags_uniq ON photo_tags(photo_id, name);
             CREATE TABLE albums(id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, created_at TEXT);
             CREATE TABLE album_photos(album_id INTEGER, photo_id INTEGER, added_at TEXT, PRIMARY KEY(album_id, photo_id));
+            CREATE TABLE sessions(id INTEGER PRIMARY KEY, log_file TEXT, world_id TEXT, world_name TEXT, start_at TEXT, end_at TEXT, instance_type TEXT, region TEXT);
+            CREATE TABLE session_players(session_id INTEGER, name TEXT, user_id TEXT, join_at TEXT, leave_at TEXT);
+            CREATE TABLE avatar_events(log_file TEXT, at TEXT, player TEXT, avatar TEXT);
+            CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
             INSERT INTO photos(id, path, filename, taken_at, day, mtime, filesize, world_id, world_name, favorite,
               avatar_name, session_id, instance_type, rating, is_video, missing) VALUES
              (1,'C:\p\a.png','a.png','2026-08-01T10:00:00.000','2026-08-01',5,10,'wrld_1','The Black Cat',1,'Fox',7,'friends+',4,0,0),

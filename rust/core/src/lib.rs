@@ -8,6 +8,7 @@ pub mod index;
 pub mod library;
 pub mod log;
 pub mod meta;
+pub mod pages;
 pub mod query;
 pub mod scan;
 pub mod sig;
@@ -15,5 +16,6 @@ pub mod thumbs;
 pub mod write;
 
 pub use library::{Album, Library, Photo, Settings};
+pub use pages::Pages;
 pub use query::Filter;
 pub use write::Writer;
