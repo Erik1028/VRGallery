@@ -1,16 +1,26 @@
-# VR Gallery in Rust (stage 1, in progress)
+# VR Gallery in Rust
 
-The photo grid and the viewer, reading the library the Python app keeps. It runs next to
-the Python app and never writes: the database is copied to a temporary folder and the copy
-is opened, photos the library has not indexed yet are read from disk and kept in memory.
+The rewrite of the Python app, meant to replace it. Until then the two share one library and
+can run side by side: this one edits it, and indexes new photos and VRChat's logs when the
+Python app is not open.
 
-- `core/` the library without a window: reading, searching, scanning, thumbnails
+- `core/` the library without a window: reading, searching, scanning, indexing, thumbnails,
+  writing (`write.rs`, after a checked daily copy in `<library>/backups`), the pages' figures (`pages.rs`)
 - `app/` the window (Tauri 2 + WebView2); the page is `app/ui`, pictures come through `vrg:`
-- `tools/parity.py <library folder>` asks the Rust core and the Python app the same questions
-- `tools/gentle.py . cargo build --release` builds at idle priority under a memory cap
 
-Run: `cargo test --release -p vrg-core`, then `cargo build --release`; the app is
-`target/release/vrgallery.exe` (`--data-dir DIR` for a copy, `--bench FILE` for frame times).
+The database is read from a copy in a temporary folder; only `Writer` opens the real one.
 
-Later stages: 2 Home, albums, tagging, deleting, phone access; 3 the Cyber and Windows 95
-looks, iPod, sharing, the installer.
+Build: `tools/gentle.py . cargo build --release` (idle priority, memory cap), or
+`--profile quick` while working. App flags: `--data-dir DIR`, `--no-index`, `--bin DIR`,
+`--logs DIR`, `--bench FILE` (frame times).
+
+Checks, all on a COPY of a library, never on the real one:
+
+- `cargo test --profile quick`
+- `tools/parity.py`, `tools/index.py`, `tools/pages.py`: the same questions, photos, logs and
+  figures as the Python app
+- `tools/look.py`, `tools/walk.py`, `tools/edit.py`: the real window with real clicks (looking
+  only, every page, editing on a throwaway library)
+
+Done: grid, viewer, editing, indexing, pages, clean up. To do: settings, converting to JPG, phone
+access, tray, API, the Cyber and Windows 95 looks, iPod, sharing, backup, the installer.
