@@ -18,13 +18,13 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0        # the tests take the Python app out of the tag v2.24.0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -47,7 +47,7 @@ jobs:
             "$((Get-FileHash dist/$_ -Algorithm SHA256).Hash.ToLower())  $_"
           } | Out-File dist/sha256.txt -Encoding ascii
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: VRGallery
           path: dist/
@@ -69,7 +69,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           python tools/edit.py dist/VRGallery.exe shots
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: pictures
@@ -80,4 +80,4 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create ${{ github.ref_name }} --draft --verify-tag --title "VR Gallery ${{ github.ref_name }}" --notes "" dist/VRGallerySetup.exe dist/VRGallery.exe dist/sha256.txt
+        run: gh release create ${{ github.ref_name }} --draft --verify-tag --title "VR Gallery ${{ github.ref_name }}" --notes "The notes come before it is published." dist/VRGallerySetup.exe dist/VRGallery.exe dist/sha256.txt

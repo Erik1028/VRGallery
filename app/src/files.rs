@@ -290,7 +290,9 @@ mod tests {
         };
         let list: Vec<u16> = bytes[20..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         let names: Vec<String> = list.split(|&c| c == 0).take_while(|s| !s.is_empty()).map(String::from_utf16_lossy).collect();
-        assert_eq!(names, paths);
+        // the same files; a short name on the way there (RUNNER~1) comes back in full
+        let real = |l: &[String]| l.iter().map(|p| std::fs::canonicalize(p).unwrap()).collect::<Vec<_>>();
+        assert_eq!(real(&names), real(&paths));
         let _ = std::fs::remove_dir_all(dir);
     }
 
