@@ -48,7 +48,6 @@ fn watch(app: AppHandle) {
             match Library::load(&g.dir) {
                 Ok(lib) => {
                     base = lib;
-                    *g.settings.write().unwrap() = Settings::load(&g.dir);
                     *g.status.lock().unwrap() = "ok".into();
                     seen = Some(now);
                     dirty = true;
@@ -60,6 +59,12 @@ fn watch(app: AppHandle) {
                 }
                 Err(_) => {}
             }
+        }
+        let settings = Settings::load(&g.dir);
+        if settings != *g.settings.read().unwrap() {
+            *g.settings.write().unwrap() = settings; // another accent, another folder
+            walked = None;
+            let _ = app.emit("library", ());
         }
         // the database alone first, so the window fills at once; then the folders
         if dirty {

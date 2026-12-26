@@ -32,11 +32,16 @@ fn main() {
         }
         "thumbs" => {
             let thumbs = Thumbs::new(dir);
-            let (mut have, mut lack) = (0, 0);
+            let (mut have, mut lack, mut made) = (0, 0, 0);
             for p in lib.visible().filter(|p| !p.video) {
-                if thumbs.on_disk(p).is_file() { have += 1 } else { lack += 1 }
+                if thumbs.on_disk(p).is_file() {
+                    have += 1;
+                } else {
+                    lack += 1;
+                    made += usize::from(thumbs.get(p).is_some());
+                }
             }
-            println!("{have} found, {lack} not");
+            println!("{have} found, {lack} not, {made} of those made here");
         }
         "scan" => {
             let before = lib.visible().count();

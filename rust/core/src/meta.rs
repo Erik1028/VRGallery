@@ -57,7 +57,7 @@ pub fn read(path: &Path) -> Meta {
     match png_header(path) {
         Some((w, h, texts)) => {
             (out.width, out.height) = (w, h);
-            for t in &texts {
+            for (_, t) in &texts {
                 if parse_story(t, &mut out) {
                     break;
                 }
@@ -68,15 +68,18 @@ pub fn read(path: &Path) -> Meta {
     out
 }
 
-/// Width, height and every text chunk before the pixels; None when it is not a PNG.
-fn png_header(path: &Path) -> Option<(u32, u32, Vec<String>)> {
+type Texts = Vec<(Vec<u8>, String)>;
+
+/// Width, height and every text chunk (keyword, text) before the pixels; None when it is not a PNG.
+/// VRCX sometimes wrote its description twice: the last one counts, as in the Python app.
+fn png_header(path: &Path) -> Option<(u32, u32, Texts)> {
     let mut f = BufReader::new(File::open(path).ok()?);
     let mut sig = [0; 8];
     f.read_exact(&mut sig).ok()?;
     if &sig != b"\x89PNG\r\n\x1a\n" {
         return None;
     }
-    let (mut size, mut texts) = ((0, 0), Vec::new());
+    let (mut size, mut texts) = ((0, 0), Texts::new());
     let mut head = [0; 8];
     while f.read_exact(&mut head).is_ok() {
         let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]);
@@ -96,8 +99,12 @@ fn png_header(path: &Path) -> Option<(u32, u32, Vec<String>)> {
         if kind == b"IHDR" && data.len() >= 8 {
             let n = |i: usize| u32::from_be_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]);
             size = (n(0), n(4));
-        } else {
-            texts.extend(chunk_text(kind, &data));
+        } else if let Some(text) = chunk_text(kind, &data) {
+            let key = data.split(|&c| c == 0).next().unwrap_or_default();
+            match texts.iter_mut().find(|(k, _)| k == key) {
+                Some(old) => old.1 = text,
+                None => texts.push((key.to_vec(), text)),
+            }
         }
     }
     Some((size.0, size.1, texts))
@@ -213,13 +220,13 @@ mod tests {
         let story = r#"{"application":"VRChat","version":1,"author":{"id":"usr_a","displayName":"Árvíz"},
             "world":{"id":"wrld_1","name":"The Black Cat","instanceId":"wrld_1:5~friends(usr_a)~region(eu)"},
             "players":[{"id":"usr_b","displayName":"Sable"},{"id":"usr_c"}]}"#;
-        let mut chunk = b"Description\0\0\0\0\0".to_vec();
-        chunk.extend(story.as_bytes());
+        let itxt = |s: &str| [b"Description\0\0\0\0\0", s.as_bytes()].concat();
         let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
         for (kind, data) in [
             (b"IHDR", [&3840u32.to_be_bytes()[..], &2160u32.to_be_bytes()[..], &[8, 2, 0, 0, 0]].concat()),
             (b"gAMA", vec![0; 4]),
-            (b"iTXt", chunk),
+            (b"iTXt", itxt(r#"{"application":"VRCX","world":{"name":"An earlier try"}}"#)),
+            (b"iTXt", itxt(story)),
             (b"IDAT", vec![0; 9]),
         ] {
             png.extend((data.len() as u32).to_be_bytes());

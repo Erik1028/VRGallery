@@ -39,7 +39,7 @@ function head() {
     const say = document.createElement('button');
     say.className = 'chip';
     say.textContent = (main ? `“${filter.text}”` : filter.label) + `  ·  ${grid.rows.ids.length.toLocaleString('en')}`;
-    say.insertAdjacentHTML('beforeend', '<svg class="i"><use href="#i-close"/></svg>');
+    say.insertAdjacentHTML('beforeend', '<svg class="i" viewBox="0 0 24 24"><use href="#i-close"/></svg>');
     say.title = 'Back to all photos';
     say.onclick = () => go({});
     c.append(say);
@@ -53,7 +53,7 @@ function head() {
 function nav(box, items) {
   box.replaceChildren(...items.map(([icon, text, count, f, is]) => {
     const b = document.createElement('button'), s = document.createElement('span'), n = document.createElement('em');
-    b.innerHTML = `<svg class="i"><use href="#i-${icon}"/></svg>`;
+    b.innerHTML = `<svg class="i" viewBox="0 0 24 24"><use href="#i-${icon}"/></svg>`;
     s.textContent = text; n.textContent = count.toLocaleString('en');
     b.append(s, n);
     b.is = is;
