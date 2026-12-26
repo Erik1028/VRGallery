@@ -15,6 +15,7 @@ const FILE: &str = "config.json";
 const KEEP: usize = 14;
 pub const ACCENTS: [&str; 5] = ["vrblue", "green", "mint", "orchid", "amber"];
 pub const PALETTES: [&str; 2] = ["midnight", "ember"];
+pub const SKINS: [&str; 3] = ["modern", "cyber", "win95"];
 
 /// Only what this app uses so far.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -28,7 +29,7 @@ pub struct Settings {
     /// Copying one photo: at most this many pixels a side; 0 leaves it as it is.
     pub copy_px: u32,
     pub jpeg_quality: u8,
-    /// "modern", "cyber" or "win95".
+    /// One of SKINS.
     pub skin: String,
     pub close_to_tray: bool,
     pub start_minimized: bool,
@@ -107,7 +108,7 @@ impl Settings {
             sort_desc: v["sort_desc"].as_bool().unwrap_or(true),
             copy_px: if v["copy_mode"] == "original" { 0 } else { v["copy_max_px"].as_u64().unwrap_or(2560).clamp(64, 16384) as u32 },
             jpeg_quality: v["jpeg_quality"].as_u64().unwrap_or(92).clamp(60, 100) as u8,
-            skin: v["skin"].as_str().unwrap_or("modern").to_owned(),
+            skin: v["skin"].as_str().filter(|s| SKINS.contains(s)).unwrap_or("modern").to_owned(),
             close_to_tray: v["close_to_tray"].as_bool().unwrap_or(true),
             start_minimized: is("start_minimized"),
             phone_enabled: is("phone_enabled"),
@@ -168,6 +169,7 @@ fn allowed(now: &Settings, key: &str, value: &Value) -> Answer<Value> {
     match key {
         "accent" => one_of(&ACCENTS),
         "palette" => one_of(&PALETTES),
+        "skin" => one_of(&SKINS),
         "phone_enabled" | "phone_allow_changes" | "api_enabled" | "close_to_tray" | "start_minimized" | "share_captioned" | "frame_captioned" | "backup_verify_hash" if value.is_boolean() => Ok(value.clone()),
         "phone_port" | "api_port" => match value.as_u64() {
             Some(1024..=65535) => Ok(value.clone()),
@@ -263,7 +265,7 @@ mod tests {
         let here = dir.to_string_lossy().into_owned();
         Settings::change(&dir, "folders", &json!(["Q:\\gone", here, here.to_uppercase()])).unwrap();
         assert_eq!(Settings::load(&dir).folders, [PathBuf::from("Q:\\gone"), dir.clone()]);
-        for (k, bad) in [("folders", json!(["Q:\\other"])), ("folders", json!([])), ("accent", json!("#fff")), ("jpeg_quality", json!(20)), ("webhook_url", json!("x")), ("webhook_url", json!("https://a b")), ("frame_dir", json!("here")), ("backup_dir", json!("here")), ("backup_dir", json!(here)), ("backup_dir", json!("Q:\\none")), ("adb_path", json!("C:\\Windows\\System32\\cmd.exe")), ("slideshow_secs", json!(1)),
+        for (k, bad) in [("folders", json!(["Q:\\other"])), ("folders", json!([])), ("accent", json!("#fff")), ("skin", json!("win98")), ("jpeg_quality", json!(20)), ("webhook_url", json!("x")), ("webhook_url", json!("https://a b")), ("frame_dir", json!("here")), ("backup_dir", json!("here")), ("backup_dir", json!(here)), ("backup_dir", json!("Q:\\none")), ("adb_path", json!("C:\\Windows\\System32\\cmd.exe")), ("slideshow_secs", json!(1)),
             ("phone_enabled", json!(1)), ("phone_port", json!(80)), ("phone_token", json!("short")), ("api_token", json!("0123456789abcdef&x=1"))] {
             assert!(Settings::change(&dir, k, &bad).is_err(), "{k} {bad}");
         }

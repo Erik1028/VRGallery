@@ -263,6 +263,16 @@ async def main():
         check("another theme", await page.until("document.documentElement.dataset.palette === 'ember'", 3) is not None)
         check("the rest of the file is as it was, and a copy is kept", config()["onboarded"] is True and json.load(open(os.path.join(LIB, "backups", time.strftime("config-%Y-%m-%d.json")), encoding="utf-8")).get("accent") is None)
         await page.picture("11-settings")
+
+        # the looks: a click, and it is there; no new start
+        style = "[...pages.el.querySelectorAll('.seg button, .seg label')].find(b => b.textContent.trim() === '%s')"
+        for name, skin, sheet, ground in [("Cyber", "cyber", "cyber.css", None), ("Windows 95", "win95", "win95.css", "rgb(192, 192, 192)")]:
+            await page.click(style % name)
+            on = await page.until(f"document.documentElement.dataset.skin === '{skin}' && [...document.querySelectorAll('link[data-skin]')].every(l => (l.media === 'all') === l.href.endsWith('{sheet}'))", 3)
+            check(f"{name}, at once", on is not None and config()["skin"] == skin and (not ground or await page.until(f"getComputedStyle(document.body).backgroundColor === '{ground}'", 2) is not None))
+            check("with only what it can change", await page.until("pages.data?.skin === '%s' && !pages.el.querySelector('.dots')" % skin, 3) is not None)
+        await page.click(style % "Modern")
+        check("and Modern again, in the colors from before", await page.until("document.documentElement.dataset.skin === 'modern' && document.documentElement.dataset.palette === 'ember' && getComputedStyle(document.documentElement).getPropertyValue('--a') === '#ffb04a' && pages.data?.skin === 'modern' && pages.el.querySelector('.dots')", 3) is not None and config()["skin"] == "modern")
         more = os.path.join(TOP, "more")
         os.makedirs(more)
         png(os.path.join(more, "VRChat_2026-08-06_10-00-00.000_960x540.png"), (10, 200, 200), (200, 10, 200))
@@ -291,6 +301,15 @@ async def main():
         await page.until("!grid.sel.size && document.querySelector('.toast')?.textContent.includes('converted')")
         await asyncio.sleep(5)
         check("and nothing came in twice", sql("SELECT COUNT(*) FROM photos") == [(26,)] and await page.js("grid.rows.ids.length") == 24, str(sql("SELECT COUNT(*) FROM photos")))
+
+    # it opens in its look: known before the first line of the page runs
+    saved = config()
+    with open(os.path.join(LIB, "config.json"), "w", encoding="utf-8") as f:
+        json.dump(dict(saved, skin="win95"), f)
+    async with window(EXE, ["--data-dir", LIB, "--bin", BIN, "--logs", LOGS], OUT, 9341) as page:
+        await page.until(READY)
+        check("it opens in its look", await page.js("window.SKIN === 'win95' && document.documentElement.dataset.skin === 'win95' && !document.getElementById('mbar').hidden"))
+        check("the library is as it was left", await page.js("grid.rows.ids.length") == 24)
 
     # the Python app opens it afterwards as if nothing happened
     from vrgallery.db import Database, PhotoFilter

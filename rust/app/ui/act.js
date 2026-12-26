@@ -53,7 +53,7 @@ function ask({ title, text = '', value, ok = 'OK', danger }) {
   });
 }
 
-/** Items: {icon, text, act, on, strong, danger}, {head}, {stars, act}, or null for a line. */
+/** Items: {icon, text, key, act, on, off, strong, danger}, {head}, {stars, act}, or null for a line. */
 const pop = {
   el: document.getElementById('menu'),
   open(x, y, items) {
@@ -70,7 +70,9 @@ const pop = {
       const b = make('button', (it.danger ? 'danger' : '') + (it.strong ? ' strong' : ''));
       b.innerHTML = it.icon ? icon(it.icon) : '';
       b.append(make('span', '', it.text));
+      if (it.key) b.append(make('kbd', '', it.key));
       if (it.on) b.insertAdjacentHTML('beforeend', icon('check'));
+      b.disabled = !!it.off;
       b.onclick = () => { this.close(); it.act(); };
       return b;
     }));
@@ -81,9 +83,15 @@ const pop = {
     (m.querySelector('.strong') || m).focus({ preventScroll: true });
   },
   get shown() { return !this.el.hidden; },
-  close() { this.el.hidden = true; this.el.replaceChildren(); },
+  close() {
+    // which button of the menu bar it hung from, and when it went: skins.js
+    if (this.shown) { this.closed = performance.now(); this.last = this.from; }
+    this.from?.classList.remove('on');
+    this.from = null;
+    this.el.hidden = true; this.el.replaceChildren();
+  },
   key(e) {
-    const l = [...this.el.querySelectorAll('button')], at = l.indexOf(document.activeElement);
+    const l = [...this.el.querySelectorAll('button:enabled')], at = l.indexOf(document.activeElement);
     if (e.key === 'Escape') this.close();
     else if (e.key === 'ArrowDown') l[(at + 1) % l.length]?.focus();
     else if (e.key === 'ArrowUp') l[(at - 1 + l.length) % l.length]?.focus();

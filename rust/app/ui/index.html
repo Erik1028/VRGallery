@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <title>VR Gallery</title>
 <link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="cyber.css" media="not all" data-skin="cyber">
+<link rel="stylesheet" href="win95.css" media="not all" data-skin="win95">
+<script src="skins.js"></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -52,9 +55,11 @@
 <g id="i-pause"><path d="M8.500 5.500v13M15.500 5.500v13"/></g>
 <g id="i-min"><path d="M6 12h12"/></g>
 <g id="i-max"><rect x="6.500" y="6.500" width="11" height="11" rx="1.500"/></g>
+<g id="i-restore"><rect x="5.500" y="8.500" width="10" height="10" rx="1.500"/><path d="M8.500 8.500V7A1.500 1.500 0 0110 5.500h7A1.500 1.500 0 0118.500 7v7a1.500 1.500 0 01-1.500 1.500h-1.500"/></g>
 </defs>
 </svg>
 
+<div id="mbar" hidden></div>
 <aside id="side">
   <div class="brand" data-tauri-drag-region><img src="logo.png" alt="" draggable="false"><b data-tauri-drag-region>VR Gallery</b></div>
   <div id="lists">

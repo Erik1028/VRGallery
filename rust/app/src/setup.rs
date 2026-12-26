@@ -1,8 +1,8 @@
 //! The settings page.
 
-use crate::{edit::hwnd, http, me, shell, Gallery};
+use crate::{edit::hwnd, http, me, shell, window, Gallery};
 use serde_json::{json, Value};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, State};
 use vrg_core::{index, write::Answer, Settings};
 
 #[tauri::command(async)]
@@ -15,7 +15,7 @@ pub fn settings(g: State<Gallery>) -> Value {
     }
     let folders: Vec<Value> = s.folders.iter().map(|f| json!({"path": f, "there": f.is_dir()})).collect();
     json!({
-        "folders": folders, "names": me(&g, &g.lib()), "accent": s.accent, "palette": s.palette,
+        "folders": folders, "names": me(&g, &g.lib()), "accent": s.accent, "palette": s.palette, "skin": s.skin,
         "jpeg_quality": s.jpeg_quality, "copy_mode": if s.copy_px == 0 { "original" } else { "jpeg" },
         "locked": index::other_app(&g.dir), "dir": g.dir, "thumbs": thumbs, "thumb_bytes": bytes,
         "tray": s.close_to_tray, "hidden": s.start_minimized, "autostart": shell::autostart(false), "old_autostart": shell::autostart(true),
@@ -36,6 +36,12 @@ pub fn set(app: AppHandle, g: State<Gallery>, key: String, value: Value) -> Answ
     if key.starts_with("phone_") || key.starts_with("api_") {
         *g.settings.write().unwrap() = Settings::load(&g.dir);
         g.services.follow(&app);
+    }
+    if key == "skin" {
+        // at once: the watcher finds nothing new in the settings after this, so the page hears it from here
+        *g.settings.write().unwrap() = Settings::load(&g.dir);
+        window::dress(&app);
+        let _ = app.emit("library", ());
     }
     g.changed(key == "folders");
     Ok(())

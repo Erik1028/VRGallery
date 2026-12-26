@@ -54,7 +54,8 @@ const pages = {
     return i;
   },
   section(title, note, ...nodes) {
-    const s = make('section'), h = make('h2', '', title);
+    const s = make('section'), h = make('h2');
+    h.append(make('span', '', title));
     if (note) h.append(make('em', '', note));
     s.append(h, ...nodes);
     return s;
@@ -269,7 +270,7 @@ const pages = {
   /* ---- settings: config.json is shared with the old app, which keeps its own copy while it runs */
   settings(s) {
     const set = async (key, value) => { await run('set', { key, value }); this.fill(); };
-    const card = (title, ...rows) => { const c = make('section', 'card-s'); c.append(make('h2', '', title), ...rows.filter(Boolean)); return c; };
+    const card = (title, ...rows) => { const c = make('section', 'card-s'), h = make('h2'); h.append(make('span', '', title)); c.append(h, ...rows.filter(Boolean)); return c; };
     const row = (name, note, ...on) => {
       const r = make('div', 'set'), t = make('div');
       t.append(make('b', '', name));
@@ -340,7 +341,7 @@ const pages = {
       saved.querySelector('p').textContent = l ? `Last backup: ${whenLabel(l[0])}${l[1] ? `. ${many(l[1])} could not be copied then.` : ''}` : 'No backup there yet.';
     });
     const locked = make('div', 'note', 'The old VR Gallery is open. The two share these settings, so they can only be changed here once it is closed, in the tray too.');
-    return [s.locked && locked,
+    return [s.locked && locked, ...skins.sheet([
       card('Photo folders', ...s.folders.map(f => {
         const x = make('button', 'icon');
         x.innerHTML = icon('close');
@@ -350,8 +351,9 @@ const pages = {
         return row(f.path, f.there ? '' : 'Not there at the moment. Its photos stay in the library.', ...(paths.length > 1 ? [x] : []));
       }), btn('Add a folder…', async () => { const f = await run('pick_folder'); if (f) this.addFolder(f); })),
       card('Look',
-        row('Theme', '', dots(s.palette, [['midnight', '#0d0f15', '#3d8bff', 'Midnight'], ['ember', '#141010', '#ffb04a', 'Ember']], k => set('palette', k))),
-        row('Accent color', '', dots(s.accent, Object.entries(ACCENTS).map(([k, [a, b, , name]]) => [k, a, b, name]), k => set('accent', k)))),
+        row('Style', skins.is('modern') ? '' : 'It has its own colors. The theme and the accent color wait for Modern.', choice(s.skin, skins.names, k => set('skin', k))),
+        skins.is('modern') && row('Theme', '', dots(s.palette, [['midnight', '#0d0f15', '#3d8bff', 'Midnight'], ['ember', '#141010', '#ffb04a', 'Ember']], k => set('palette', k))),
+        skins.is('modern') && row('Accent color', '', dots(s.accent, Object.entries(ACCENTS).map(([k, [a, b, , name]]) => [k, a, b, name]), k => set('accent', k)))),
       card('Photos',
         row('Copying one photo', 'What Ctrl+C puts on the clipboard.', choice(s.copy_mode, [['jpeg', 'Smaller, quick to paste'], ['original', 'Full size']], k => set('copy_mode', k))),
         row('JPG quality', 'For Convert to JPG.', slider)),
@@ -390,7 +392,7 @@ const pages = {
         flip('Start in the tray', 'Also when you start it yourself.', s.hidden, 'start_minimized')),
       card('Library', row(s.dir, `${s.thumbs.toLocaleString('en')} thumbnails, ${humanSize(s.thumb_bytes)}. Database, ${humanSize(s.db_bytes)}. Everything stays on this PC, and a copy of the database from each of the last 14 days of changes is in backups.`,
         Object.assign(btn('Open the folder', () => invoke('open_folder')), { disabled: false }))),
-    ];
+    ])];
   },
   /** The code for the phone's camera, black on white whatever the theme. */
   scan({ qr, address }, link) {

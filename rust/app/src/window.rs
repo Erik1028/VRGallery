@@ -1,11 +1,12 @@
 //! The window and the tray icon. Closing the window can leave the app in the tray; the window itself
 //! is gone then, web view and all, and is made again when it is wanted.
 
-use crate::{share, Gallery};
+use crate::{edit::hwnd, share, shell, Gallery};
 use std::path::Path;
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    utils::config::Color,
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 
@@ -34,7 +35,14 @@ pub fn show(app: &AppHandle, go: &str) {
 
 fn make(app: &AppHandle) -> tauri::Result<()> {
     let g = app.state::<Gallery>();
-    let w = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?.visible(false).build()?;
+    let (skin, ground) = look(&g);
+    // the page knows its look before its first line is drawn: it never opens in another one
+    let w = WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+        .background_color(ground)
+        .initialization_script(format!("window.SKIN = '{skin}';"))
+        .visible(false)
+        .build()?;
+    dress(app);
     if !g.plain {
         put_back(&w, &g.dir);
         let (this, dir) = (w.clone(), g.dir.clone());
@@ -46,6 +54,27 @@ fn make(app: &AppHandle) -> tauri::Result<()> {
     }
     w.show()?;
     w.set_focus()
+}
+
+/// The saved look, and the colour behind everything in it.
+fn look(g: &Gallery) -> (String, Color) {
+    let s = g.settings.read().unwrap();
+    let ground = match (s.skin.as_str(), s.palette.as_str()) {
+        ("cyber", _) => Color(0x0b, 0x0a, 0x0c, 255),
+        ("win95", _) => Color(0xc0, 0xc0, 0xc0, 255),
+        (_, "ember") => Color(0x14, 0x10, 0x10, 255),
+        _ => Color(0x0d, 0x0f, 0x15, 255),
+    };
+    (s.skin.clone(), ground)
+}
+
+/// What a look changes about the window itself: Windows 11 rounds its corners, 1995 and the HUD do not.
+pub fn dress(app: &AppHandle) {
+    let (skin, ground) = look(&app.state::<Gallery>());
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_background_color(Some(ground));
+    }
+    shell::square(hwnd(app), skin != "modern");
 }
 
 /// Where the window was: [x, y, width, height, maximized], in pixels of the screen.

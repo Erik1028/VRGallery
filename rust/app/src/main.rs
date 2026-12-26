@@ -17,6 +17,7 @@ mod edit;
 mod files;
 mod http;
 mod phone;
+mod pixels;
 mod serve;
 mod services;
 mod setup;
@@ -246,6 +247,7 @@ fn boot(g: State<Gallery>) -> Value {
         "version": env!("CARGO_PKG_VERSION"),
         "accent": s.accent,
         "palette": s.palette,
+        "skin": s.skin,
         "thumb_px": s.thumb_px,
         "sort_desc": s.sort_desc,
         "self_names": me(&g, &lib),
@@ -463,7 +465,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             boot, query, page, cleanup, photo, reveal, open_world, bench_done, edit::about, edit::favorite, edit::rate, edit::album_new, edit::album_add,
             edit::album_remove, edit::album_rename, edit::album_delete, edit::recycle, edit::restore, edit::open_bin, edit::drag, edit::copy,
-            edit::who, edit::tag, edit::untag, edit::convert, setup::settings, setup::set, setup::new_key, setup::pick_folder, setup::open_folder,
+            edit::who, edit::tag, edit::untag, edit::convert, setup::settings, setup::set, setup::new_key, setup::pick_folder, setup::open_folder, pixels::pixel_font,
             share::show_export, share::card, share::sheet, share::poster, share::discord, share::wallpaper, share::frame, share::sidecars,
             copying::stop_job, copying::backup_plan, copying::backup_last, copying::backup_run, copying::ipods, copying::to_ipod, copying::headset_look, copying::headset_run
         ])

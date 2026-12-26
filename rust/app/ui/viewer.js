@@ -343,7 +343,7 @@ class Viewer {
   details(p) {
     const out = [];
     const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
-    const part = (title, ...nodes) => out.push(el('h2', '', title), ...nodes);
+    const part = (title, ...nodes) => { const h = el('h2'); h.append(el('span', '', title)); out.push(h, ...nodes); };
     const filter = f => () => { this.close(); this.onFilter(f); };
     const chips = (list, make) => { const row = el('div', 'row'); for (const x of list) { const b = el('button', 'chip', x.name || x); if (this.isMe(x)) { b.classList.add('me'); b.textContent = x + ' · you'; } b.onclick = filter(make(x)); row.append(b); } return row; };
 

@@ -83,7 +83,10 @@ function head() {
   const a = info.albums.find(x => x.id === filter.album_id), page = pages.now;
   const main = !page && !filter.label;
   $('back').hidden = !trail.length;
-  $('title').textContent = page ? pages.title() : a ? a.name : filter.clean ? 'Clean up' : filter.deleted ? 'Recently deleted' : filter.favorites ? 'Favorites' : filter.media === 'video' ? 'Videos' : 'Photos';
+  const title = page ? pages.title() : a ? a.name : filter.clean ? 'Clean up' : filter.deleted ? 'Recently deleted' : filter.favorites ? 'Favorites' : filter.media === 'video' ? 'Videos' : 'Photos';
+  skins.title($('title'), title);
+  document.body.dataset.page = page ? page.kind : '';
+  document.querySelector('.brand b').dataset.on = title;
   for (const b of document.querySelectorAll('nav button')) b.classList.toggle('on', b.page ? !!page && (page.kind === b.page || (page.kind === 'person' && b.page === 'people')) : main && b.is());
   const best = ['bursts', 'doubles'].includes(filter.clean);
   $('best').hidden = page || !filter.clean || !grid.rows.ids.length;
@@ -142,9 +145,11 @@ let first = '';
 async function refresh(keep) {
   info = await invoke('boot');
   first ||= info.go;
-  const root = document.documentElement, [a, b, on] = ACCENTS[info.accent] || ACCENTS.vrblue;
-  root.style.setProperty('--a', a); root.style.setProperty('--b', b); root.style.setProperty('--on', on);
-  root.dataset.palette = info.palette;
+  skins.wear(info.skin);
+  // the other looks have colours of their own
+  const root = document.documentElement, own = skins.is('modern') ? ACCENTS[info.accent] || ACCENTS.vrblue : [];
+  ['--a', '--b', '--on'].forEach((k, i) => own[i] ? root.style.setProperty(k, own[i]) : root.style.removeProperty(k));
+  root.dataset.palette = own.length ? info.palette : '';
   nav($('nav'), [
     ['home', 'Home', null, 'home'],
     ['photos', 'Photos', info.photos, {}, () => !filter.favorites && !filter.album_id && !filter.media && !filter.deleted && !filter.clean],
@@ -332,6 +337,9 @@ async function bench() {
   await invoke('bench_done', { report });
 }
 
+skins.bar();
+skins.furnish();
+skins.boot();
 level(localStorage.level || 'all');
 // while VRChat runs, home tells the time of the evening
 setInterval(() => { if (pages.now?.kind === 'home' && !document.hidden && viewer.closed()) pages.fill(); }, 60000);

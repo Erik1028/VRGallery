@@ -135,7 +135,7 @@ h1 { font-size: 20px; font-weight: 650; white-space: nowrap; overflow: hidden; t
 #menu button { display: flex; align-items: center; gap: 11px; width: 100%; height: 34px; padding: 0 11px; border-radius: 8px; text-align: left; }
 #menu button span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #menu button .i { width: 16px; height: 16px; color: var(--dim); }
-#menu:focus-visible { outline: none; }
+#menu:focus-visible, #scroll:focus-visible, #page:focus-visible { outline: none; }
 #menu button:hover, #menu button:focus { background: var(--hover); outline: none; }
 #menu button.strong { font-weight: 700; }
 #menu .danger, #menu .danger .i { color: #ff6b7e; }

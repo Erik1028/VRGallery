@@ -31,6 +31,18 @@ extern "system" {
     fn SystemParametersInfoW(what: u32, number: u32, data: *const c_void, how: u32) -> i32;
 }
 
+#[link(name = "dwmapi")]
+extern "system" {
+    fn DwmSetWindowAttribute(window: *mut c_void, what: u32, value: *const c_void, size: u32) -> i32;
+}
+
+/// Square corners on a window, or whatever Windows gives it. Windows 10 knows no others and says no.
+pub fn square(window: isize, on: bool) {
+    const CORNERS: u32 = 33;
+    let how: u32 = on.into(); // DWMWCP_DEFAULT, DWMWCP_DONOTROUND
+    unsafe { DwmSetWindowAttribute(window as *mut c_void, CORNERS, (&raw const how).cast(), 4) };
+}
+
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }

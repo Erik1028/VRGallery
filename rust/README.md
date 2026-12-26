@@ -35,6 +35,7 @@ Checks, all on a COPY of a library, never on the real one:
   a Discord of its own
 - `tools/copying.py`: the backup, the iPod and the headset, with folders for the drives and a little adb
   server for the headset
+- `tools/skins.py`: the other looks, page by page, with pictures to look at
 - `tools/jpg.py`: PNG to JPG against Pillow, on copies of real photos
 - `tools/look.py`, `tools/walk.py`, `tools/edit.py`: the real window with real clicks (the first two not at
   the same time on one library: a second window on it only brings the first to the front) (looking
@@ -47,8 +48,14 @@ is in use.
 be changed here while it is closed. The page shows only what this app already uses.
 
 Done: grid, viewer, editing, indexing, pages, clean up, converting to JPG, settings, tray,
-phone access, API, sharing, backup, iPod, headset import. To do: the Cyber and Windows 95 looks, first
+phone access, API, sharing, backup, iPod, headset import, the Cyber and Windows 95 looks. To do: first
 start, updates, the installer.
+
+The looks: `app/ui/skins.js` puts one on, `cyber.css` and `win95.css` hold them, over `ui.css`. A change
+shows at once; the window is told its look before the page runs, so it never opens in another one.
+The type of 1995 is Microsoft Sans Serif off this PC, drawn by Windows without smoothing and made into a
+font at run time (`app/src/pixels.rs`), a COLOUR font with one layer: plain letters the web view would
+smooth, whatever it is told.
 
 Long copies run one at a time behind the window (`app/src/copying.rs`). The backup keeps the Python app's
 folders and names, so either can go on with the other's. The headset is asked through the adb server that
