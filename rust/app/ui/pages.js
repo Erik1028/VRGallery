@@ -20,7 +20,9 @@ const pages = {
     document.getElementById('search').value = text;
     mode('page');
     head();
+    this.el.classList.add('come');       // only a page just opened slides in, not one brought up to date
     await this.fill(top);
+    setTimeout(() => this.el.classList.remove('come'), 300);
   },
   /** The same page with what is known now. */
   async fill(top = this.el.scrollTop) {

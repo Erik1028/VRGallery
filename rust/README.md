@@ -20,7 +20,8 @@ Checks, all on a COPY of a library, never on the real one:
 - `tools/parity.py`, `tools/index.py`, `tools/pages.py`: the same questions, photos, logs and
   figures as the Python app
 - `tools/jpg.py`: PNG to JPG against Pillow, on copies of real photos
-- `tools/look.py`, `tools/walk.py`, `tools/edit.py`: the real window with real clicks (looking
+- `tools/look.py`, `tools/walk.py`, `tools/edit.py`: the real window with real clicks (the first two not at
+  the same time on one library: a second window on it only brings the first to the front) (looking
   only, every page, editing on a throwaway library)
 
 `config.json` is shared too, but the Python app writes its own copy of it back, so settings can only
