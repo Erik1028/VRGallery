@@ -7,8 +7,9 @@ use tauri::{AppHandle, Manager, State};
 use vrg_core::{sig, write::Answer, Photo};
 
 /// Photos on disk that the library has not indexed yet have nothing to write to.
-fn known(ids: &[i64]) -> Answer<Vec<i64>> {
-    let l: Vec<i64> = ids.iter().copied().filter(|&i| i > 0).collect();
+fn known(g: &Gallery, ids: &[i64]) -> Answer<Vec<i64>> {
+    let lib = g.lib();
+    let l: Vec<i64> = ids.iter().filter_map(|&i| lib.photo(i)).map(|p| p.id).filter(|&i| i > 0).collect();
     if l.is_empty() { Err("This photo is still being added to the library. Try again in a moment.".into()) } else { Ok(l) }
 }
 
@@ -37,14 +38,14 @@ pub fn about(g: State<Gallery>, ids: Vec<i64>) -> Value {
 
 #[tauri::command(async)]
 pub fn favorite(g: State<Gallery>, ids: Vec<i64>, on: bool) -> Answer<()> {
-    g.edit.favorite(&known(&ids)?, on)?;
+    g.edit.favorite(&known(&g, &ids)?, on)?;
     g.changed(false);
     Ok(())
 }
 
 #[tauri::command(async)]
 pub fn rate(g: State<Gallery>, ids: Vec<i64>, stars: u8) -> Answer<()> {
-    g.edit.rate(&known(&ids)?, stars)?;
+    g.edit.rate(&known(&g, &ids)?, stars)?;
     g.changed(false);
     Ok(())
 }
@@ -53,7 +54,7 @@ pub fn rate(g: State<Gallery>, ids: Vec<i64>, stars: u8) -> Answer<()> {
 pub fn album_new(g: State<Gallery>, name: String, ids: Vec<i64>) -> Answer<i64> {
     let album = g.edit.album_new(&name)?;
     if !ids.is_empty() {
-        g.edit.album_add(album, &known(&ids)?)?;
+        g.edit.album_add(album, &known(&g, &ids)?)?;
     }
     g.changed(false);
     Ok(album)
@@ -61,14 +62,14 @@ pub fn album_new(g: State<Gallery>, name: String, ids: Vec<i64>) -> Answer<i64> 
 
 #[tauri::command(async)]
 pub fn album_add(g: State<Gallery>, album: i64, ids: Vec<i64>) -> Answer<()> {
-    g.edit.album_add(album, &known(&ids)?)?;
+    g.edit.album_add(album, &known(&g, &ids)?)?;
     g.changed(false);
     Ok(())
 }
 
 #[tauri::command(async)]
 pub fn album_remove(g: State<Gallery>, album: i64, ids: Vec<i64>) -> Answer<()> {
-    g.edit.album_remove(album, &known(&ids)?)?;
+    g.edit.album_remove(album, &known(&g, &ids)?)?;
     g.changed(false);
     Ok(())
 }
@@ -94,7 +95,7 @@ pub fn recycle(g: State<Gallery>, ids: Vec<i64>) -> Answer<Value> {
     let (gone, mut error) = g.bin.recycle(&all.iter().map(|x| x.1.clone()).collect::<Vec<_>>());
     let gone: HashSet<String> = gone.into_iter().collect();
     let done: Vec<i64> = all.iter().filter(|x| gone.contains(&x.1)).map(|x| x.0).collect();
-    if let Ok(ids) = known(&done) {
+    if let Ok(ids) = known(&g, &done) {
         // the files are already in the bin: a note that could not be written is worth saying
         if let Err(e) = g.edit.recycled(&ids) {
             error = e;
@@ -109,7 +110,7 @@ pub fn restore(g: State<Gallery>, ids: Vec<i64>) -> Answer<Value> {
     let all = paths(&g, &ids);
     let back: HashSet<String> = g.bin.restore(&all.iter().map(|x| x.1.clone()).collect::<Vec<_>>()).into_iter().collect();
     let done: Vec<i64> = all.iter().filter(|x| back.contains(&x.1)).map(|x| x.0).collect();
-    if let Ok(ids) = known(&done) {
+    if let Ok(ids) = known(&g, &done) {
         g.edit.restored(&ids)?;
     }
     g.changed(true);
@@ -184,7 +185,7 @@ pub fn who(g: State<Gallery>, id: i64, frame: [f64; 4]) -> Value {
 
 #[tauri::command(async)]
 pub fn tag(g: State<Gallery>, id: i64, name: String, frame: [f64; 4]) -> Answer<()> {
-    known(&[id])?;
+    let id = known(&g, &[id])?[0];
     g.edit.tag(id, &name, frame, signature(&g, id, frame).as_deref())?;
     g.changed(false);
     Ok(())
@@ -192,7 +193,7 @@ pub fn tag(g: State<Gallery>, id: i64, name: String, frame: [f64; 4]) -> Answer<
 
 #[tauri::command(async)]
 pub fn untag(g: State<Gallery>, id: i64, name: String) -> Answer<()> {
-    g.edit.untag(id, &name)?;
+    g.edit.untag(known(&g, &[id])?[0], &name)?;
     g.changed(false);
     Ok(())
 }

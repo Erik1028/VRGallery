@@ -1,9 +1,10 @@
 """Change things in the real window with real clicks and keys, and look in the database: python edit.py <vrgallery.exe> <pictures folder>
 
-Works on a little library of its own, made with the Python app's database code, in a temporary
+And a photo taken while it is open finds its world in the log. Works on a little library of its own, made with the Python app's database code, in a temporary
 folder; "recycled" photos go to a folder there and never to the Recycle Bin. Needs aiohttp.
 """
 import asyncio
+import ctypes
 import json
 import os
 import shutil
@@ -19,7 +20,7 @@ from page import READY, SEEN, check, finish, window
 
 EXE, OUT = (os.path.abspath(a) for a in sys.argv[1:3])
 TOP = tempfile.mkdtemp(prefix="vrg-edit-")
-LIB, PICS, BIN = (os.path.join(TOP, d) for d in ("lib", "pics", "bin"))
+LIB, PICS, BIN, LOGS = (os.path.join(TOP, d) for d in ("lib", "pics", "bin", "logs"))
 
 
 def png(path, left, right):
@@ -31,7 +32,7 @@ def png(path, left, right):
 
 
 def library():
-    for d in (LIB, PICS, BIN):
+    for d in (LIB, PICS, BIN, LOGS):
         os.makedirs(d)
     from vrgallery import paths
     paths.set_appdir(LIB)
@@ -53,6 +54,33 @@ def library():
         json.dump({"folders": [PICS], "self_names": ["Me"], "onboarded": True}, f)
 
 
+LOG = """\
+2026.08.05 19:00:00 Debug      -  User Authenticated: Me (usr_0a)
+2026.08.05 19:00:10 Debug      -  [Behaviour] Entering Room: Log World
+2026.08.05 19:00:11 Debug      -  [Behaviour] Joining wrld_10:1~hidden(usr_0a)~region(eu)
+2026.08.05 19:00:20 Debug      -  [Behaviour] OnPlayerJoined Me (usr_0a)
+2026.08.05 19:00:21 Debug      -  [Behaviour] Switching Me to avatar Fox
+2026.08.05 19:00:30 Debug      -  [Behaviour] OnPlayerJoined Árvíz (usr_0b)
+2026.08.05 19:59:00 Debug      -  [Behaviour] OnPlayerLeft Árvíz (usr_0b)
+"""
+
+
+class OldApp:
+    """Holds the lock file as Qt's QLockFile does while the Python app runs."""
+    path = os.path.join(LIB, "vrgallery.lock")
+
+    def __enter__(self):
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateFileW.restype = ctypes.c_void_p
+        self.h = ctypes.c_void_p(k.CreateFileW(self.path, 0xC0000000, 1, None, 1, 0x80, None))
+        assert self.h.value != ctypes.c_void_p(-1).value, ctypes.get_last_error()
+        self.close = lambda: k.CloseHandle(self.h)
+
+    def __exit__(self, *a):
+        self.close()
+        os.remove(self.path)
+
+
 def sql(q, *a):
     db = sqlite3.connect(os.path.join(LIB, "vrgallery.db"))
     try:
@@ -65,9 +93,9 @@ async def main():
     library()
     t0 = time.monotonic()
     tile = "grid.live.get({})".format
-    async with window(EXE, ["--data-dir", LIB, "--bin", BIN], OUT, 9345) as page:
-        async def becomes(name, q, want, *a):
-            for _ in range(60):
+    async with window(EXE, ["--data-dir", LIB, "--bin", BIN, "--logs", LOGS], OUT, 9345) as page:
+        async def becomes(name, q, want, *a, patience=3):
+            for _ in range(patience * 20):
                 got = sql(q, *a)
                 if got == want:
                     break
@@ -192,6 +220,30 @@ async def main():
         await becomes("an album can be deleted", "SELECT (SELECT COUNT(*) FROM albums), (SELECT COUNT(*) FROM album_photos), (SELECT COUNT(*) FROM photos)", [(0, 0, 24)])
         await page.click("[...document.querySelectorAll('.toast button')].at(-1)")
         await becomes("and undone", "SELECT a.name, COUNT(*) FROM albums a JOIN album_photos ap ON ap.album_id=a.id GROUP BY a.id", [("Őszi képek", 3)])
+
+        # a photo is taken while the old app is open, and then it closes
+        await page.js("go({})")
+        new = os.path.join(PICS, "VRChat_2026-08-05_19-30-00.000_960x540.png")
+        with OldApp():
+            with open(os.path.join(LOGS, "output_log_2026-08-05_19-00-00.txt"), "w", encoding="utf-8") as f:
+                f.write(LOG)
+            png(new, (250, 200, 40), (60, 60, 60))
+            check("a new photo shows by itself", await page.until("grid.rows.ids[0] < 0") is not None)
+            await page.click(tile(0))
+            await page.until("!viewer.closed() && viewer.photo.fresh")
+            check("while the old app is open it is the one that indexes", await page.until("document.getElementById('busy').textContent.includes('old VR Gallery')") is not None
+                  and sql("SELECT COUNT(*) FROM photos") == [(24,)])
+            await page.picture("10-new")
+        await becomes("then this one does: world, instance and avatar from the log", "SELECT world_name, instance_type, region, avatar_name, meta_source, width, scanned FROM photos WHERE id>24",
+                      [("Log World", "friends+", "eu", "Fox", "log", 960, 1)], patience=8)
+        check("and who was there", sql("SELECT name FROM photo_players WHERE photo_id>24 ORDER BY name") == [("Me",), ("Árvíz",)])
+        check("the photo on screen stays there and gets its number", await page.until("viewer.id === 25 && viewer.photo.world === 'Log World'") is not None and not await page.js("viewer.closed()"))
+        await page.key("f")
+        await becomes("F works on it at once", "SELECT favorite FROM photos WHERE id=25", [(1,)])
+        check("every photo has its thumbnail file", await page.until("document.getElementById('busy').hidden") is not None and len(os.listdir(os.path.join(LIB, "thumbs"))) == 25, str(len(os.listdir(os.path.join(LIB, "thumbs")))))
+        os.remove(new)
+        await becomes("deleted in Explorer: gone, but not to the bin", "SELECT missing, deleted_at FROM photos WHERE id=25", [(1, None)], patience=10)
+        check("and from the window", await page.until("viewer.closed() && !grid.rows.ids.includes(25)") is not None)
 
     # the Python app opens it afterwards as if nothing happened
     from vrgallery.db import Database, PhotoFilter

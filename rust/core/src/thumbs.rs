@@ -1,7 +1,7 @@
 //! Thumbnails: the ones the Python app already made, or one made here and kept in memory.
 
 use crate::library::Photo;
-use image::{codecs::jpeg::JpegEncoder, DynamicImage, ImageDecoder, ImageReader};
+use image::{codecs::jpeg::JpegEncoder, imageops::FilterType, DynamicImage, GrayImage, ImageDecoder, ImageReader, RgbImage};
 use sha1::{Digest, Sha1};
 use std::{
     collections::HashMap,
@@ -67,15 +67,67 @@ impl Thumbs {
     }
 }
 
-pub fn make(path: &Path) -> image::ImageResult<Vec<u8>> {
+/// The picture upright: its size, and itself at thumbnail size.
+fn small(path: &Path) -> image::ImageResult<(u32, u32, RgbImage)> {
     let mut decoder = ImageReader::open(path)?.with_guessed_format()?.into_decoder()?;
     let turn = decoder.orientation()?;
     let mut img = DynamicImage::from_decoder(decoder)?;
     img.apply_orientation(turn);
-    let small = if img.width().max(img.height()) > THUMB_PX { img.thumbnail(THUMB_PX, THUMB_PX) } else { img };
+    let (w, h) = (img.width(), img.height());
+    // averaged down most of the way, which is quick, and sharply the rest
+    if w.max(h) > THUMB_PX * 3 {
+        img = img.thumbnail(THUMB_PX * 2, THUMB_PX * 2);
+    }
+    if w.max(h) > THUMB_PX {
+        img = img.resize(THUMB_PX, THUMB_PX, FilterType::Lanczos3);
+    }
+    Ok((w, h, img.to_rgb8()))
+}
+
+fn jpeg(img: &RgbImage) -> image::ImageResult<Vec<u8>> {
     let mut out = Vec::new();
-    JpegEncoder::new_with_quality(&mut out, 85).encode_image(&small.to_rgb8())?;
+    JpegEncoder::new_with_quality(&mut out, 85).encode_image(img)?;
     Ok(out)
+}
+
+pub fn make(path: &Path) -> image::ImageResult<Vec<u8>> {
+    jpeg(&small(path)?.2)
+}
+
+/// Everything the library wants to know from the pixels: imaging.deep_scan.
+pub struct Look {
+    pub width: u32,
+    pub height: u32,
+    /// Average brightness, 0 to 255.
+    pub luma: f64,
+    /// 64 bits that stay nearly the same for nearly the same picture.
+    pub dhash: String,
+    pub jpeg: Vec<u8>,
+}
+
+pub fn look(path: &Path) -> image::ImageResult<Look> {
+    let (width, height, img) = small(path)?;
+    // Pillow's grey, not the image crate's: the hashes have to match the ones already stored
+    let grey = GrayImage::from_fn(img.width(), img.height(), |x, y| {
+        let [r, g, b] = img.get_pixel(x, y).0.map(u32::from);
+        image::Luma([((r * 19595 + g * 38470 + b * 7471 + 0x8000) >> 16) as u8])
+    });
+    let luma = grey.pixels().map(|p| u64::from(p.0[0])).sum::<u64>() as f64 / f64::from(grey.width() * grey.height()).max(1.0);
+    let tiny = image::imageops::resize(&grey, 9, 8, FilterType::Lanczos3);
+    let mut bits = 0u64;
+    for y in 0..8 {
+        for x in 0..8 {
+            bits = bits << 1 | u64::from(tiny.get_pixel(x, y).0[0] > tiny.get_pixel(x + 1, y).0[0]);
+        }
+    }
+    Ok(Look { width, height, luma, dhash: format!("{bits:016x}"), jpeg: jpeg(&img)? })
+}
+
+/// Whole or not at all: the window may ask for it at any moment.
+pub fn keep(file: &Path, jpeg: &[u8]) -> std::io::Result<()> {
+    let part = file.with_extension(format!("{}.part", std::process::id()));
+    fs::write(&part, jpeg)?;
+    fs::rename(&part, file).inspect_err(|_| drop(fs::remove_file(&part)))
 }
 
 #[cfg(test)]

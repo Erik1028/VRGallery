@@ -107,6 +107,11 @@ impl Writer {
         Ok(out)
     }
 
+    /// Looking at the library as it is this moment, for what a change depends on.
+    pub fn read<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Answer<T> {
+        f(&self.open()?).map_err(says)
+    }
+
     fn each(&self, sql: &str, ids: &[i64], value: impl rusqlite::ToSql) -> Answer<()> {
         self.change(|t| {
             let mut q = t.prepare(sql)?;
@@ -200,8 +205,7 @@ impl Writer {
 
     /// The stored colour fingerprints, by name.
     pub fn signatures(&self) -> Answer<HashMap<String, Vec<Vec<u8>>>> {
-        let db = self.open()?;
-        let read = || -> rusqlite::Result<_> {
+        self.read(|db| {
             let mut out: HashMap<String, Vec<Vec<u8>>> = HashMap::new();
             let mut q = db.prepare("SELECT name, sig FROM photo_tags WHERE sig IS NOT NULL AND length(sig) > 0")?;
             let mut rows = q.query([])?;
@@ -209,8 +213,7 @@ impl Writer {
                 out.entry(r.get(0)?).or_default().push(r.get(1)?);
             }
             Ok(out)
-        };
-        read().map_err(says)
+        })
     }
 }
 

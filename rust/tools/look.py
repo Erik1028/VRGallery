@@ -21,7 +21,7 @@ def listing(d):
 
 async def main():
     before, t0 = listing(LIB), time.monotonic()
-    async with window(EXE, ["--data-dir", LIB], OUT, 9344) as page:
+    async with window(EXE, ["--data-dir", LIB, "--no-index"], OUT, 9344) as page:
         check("the library opens", await page.until(READY) is not None,
               await page.js("typeof info === 'object' && info && (info.status + ', ' + info.photos + ' photos, ' + info.new + ' new, ready after ' + Math.round(window.readyAt || 0) + ' ms')"))
         await page.js("go({}); grid.setSize(195); level('all')")

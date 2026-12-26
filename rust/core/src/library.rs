@@ -142,6 +142,15 @@ impl Library {
         self.by_id.get(&id).map(|&i| &self.photos[i])
     }
 
+    /// Photos that can be asked for by an earlier number too (until the next `sort`).
+    pub fn also(&mut self, became: &HashMap<i64, i64>) {
+        for (was, now) in became {
+            if let Some(&i) = self.by_id.get(now) {
+                self.by_id.insert(*was, i);
+            }
+        }
+    }
+
     pub fn name_id(&mut self, name: &str) -> u32 {
         if let Some(&i) = self.name_ids.get(name) {
             return i;

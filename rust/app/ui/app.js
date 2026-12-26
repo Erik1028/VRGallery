@@ -24,6 +24,12 @@ async function load(keep) {
   const turn = ++asked, { label, ...f } = filter;
   const rows = await invoke('query', { filter: { ...f, sort_asc: localStorage.sort === 'asc' } });
   if (turn !== asked) return;
+  for (const [was, now] of rows.became) {     // new photos got their place in the library
+    const i = grid.rows.ids.indexOf(was);
+    if (i >= 0) grid.rows.ids[i] = now;
+    if (grid.sel.delete(was)) grid.sel.add(now);
+    if (viewer.id === was) viewer.id = now;
+  }
   grid.pickOnly = !!filter.deleted;           // the files are in the bin: nothing to open
   $('canvas').classList.toggle('binned', !!filter.deleted);
   grid.show(rows, keep);
@@ -88,6 +94,7 @@ async function refresh(keep) {
   if ((filter.album_id && !info.albums.some(x => x.id === filter.album_id)) || (filter.deleted && !info.deleted)) filter = {};
   $('total').textContent = `${info.photos.toLocaleString('en')} photos · ${humanSize(info.bytes)}`;
   $('version').textContent = `Rust preview ${info.version}`;
+  busy(info.busy);
   if (!keep) {
     grid.want = +localStorage.size || info.thumb_px;
     $('size').value = grid.want;
@@ -96,6 +103,9 @@ async function refresh(keep) {
   }
   await load(keep);
 }
+
+/** What the library is being brought up to date with. */
+function busy(text) { $('busy').textContent = text; $('busy').hidden = !text; }
 
 function sortButton() {
   const up = localStorage.sort === 'asc';
@@ -194,6 +204,7 @@ async function bench() {
 }
 
 level(localStorage.level || 'all');
+window.__TAURI__.event.listen('busy', e => busy(e.payload));
 window.__TAURI__.event.listen('library', () => refresh(!!(info && info.status === 'ok')));
 refresh(false).then(async function ready() {
   // the news may have come before we were listening: ask again until the library is there

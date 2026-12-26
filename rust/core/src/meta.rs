@@ -48,7 +48,10 @@ pub struct Meta {
     pub instance: String,
     pub region: String,
     pub author: String,
+    pub author_id: String,
     pub players: Vec<String>,
+    /// The user id of each of `players`; "" when the file has none.
+    pub users: Vec<String>,
 }
 
 /// Size and embedded story of one picture, from its header alone.
@@ -149,8 +152,9 @@ fn parse_story(text: &str, out: &mut Meta) -> bool {
     let inst = s(&world["instanceId"]);
     (out.instance, out.region) = instance(inst.split_once(':').map_or(inst.as_str(), |x| x.1));
     out.author = s(&author["displayName"]);
-    out.players = v["players"].as_array().map(Vec::as_slice).unwrap_or_default().iter().map(|p| s(&p["displayName"])).collect();
-    out.players.retain(|n| !n.is_empty());
+    out.author_id = s(&author["id"]);
+    let people = v["players"].as_array().map(Vec::as_slice).unwrap_or_default().iter();
+    (out.players, out.users) = people.map(|p| (s(&p["displayName"]), s(&p["id"]))).filter(|p| !p.0.is_empty()).unzip();
     out.source = if app == "vrchat" { "vrchat" } else { "vrcx" };
     !(out.world_id.is_empty() && out.world.is_empty() && out.players.is_empty() && out.author.is_empty() && out.instance.is_empty())
 }

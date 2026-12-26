@@ -5,14 +5,15 @@
 //!   vrg-cli <library folder> scan                                 -> what the disk adds and takes away
 //!   vrg-cli <library folder> meta                                 -> per photo, what its file says
 //!   vrg-cli <library folder> sigs                                 -> are our colour fingerprints the stored ones?
+//!   vrg-cli <library folder> index [folder with logs]             -> one pass of the indexer. WRITES into that library
 
 use std::{io::BufRead, path::Path, time::Instant};
-use vrg_core::{library::Settings, meta, scan, thumbs::Thumbs, Filter, Library};
+use vrg_core::{index::{self, Indexer}, library::Settings, log, meta, scan, thumbs::Thumbs, Filter, Library, Writer};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [dir, what] = args.as_slice() else {
-        eprintln!("vrg-cli <library folder> queries|thumbs|scan|meta|sigs");
+    let [dir, what, more @ ..] = args.as_slice() else {
+        eprintln!("vrg-cli <library folder> queries|thumbs|scan|meta|sigs|index");
         std::process::exit(2);
     };
     let dir = Path::new(dir);
@@ -50,6 +51,7 @@ fn main() {
             eprintln!("walked {} files in {:.0?}", found.files.len(), t.elapsed());
             scan::Fresh::default().apply(&mut lib, &found);
             let new: Vec<_> = lib.visible().filter(|p| p.id < 0).collect();
+            println!("the Python app is {}", if index::other_app(dir) { "open" } else { "not open" });
             println!("{before} in the library, {} shown, {} new on disk", lib.visible().count(), new.len());
             for p in new.iter().take(5) {
                 println!("  {} | {} | {} | {} people", p.taken, p.world, p.instance, p.players.len());
@@ -62,7 +64,24 @@ fn main() {
             }
         }
         "sigs" => sigs(dir, &lib),
-        _ => eprintln!("queries, thumbs, scan, meta or sigs"),
+        "index" => {
+            let (edit, settings) = (Writer::new(dir), Settings::load(dir));
+            let logs = more.first().map_or_else(log::folder, Into::into);
+            let mut ix = Indexer::new(dir, &logs, &edit);
+            for turn in 1..=2 {
+                let (t, look) = (Instant::now(), scan::walk(&settings.folders));
+                let said = std::sync::Mutex::new((String::new(), Instant::now()));
+                let r = ix.pass(&settings, &look, &|what, _, _| {
+                    let mut s = said.lock().unwrap();
+                    if s.0 != what {
+                        eprintln!("   {:>6.1} s  {what}", t.elapsed().as_secs_f32());
+                        *s = (what.into(), Instant::now());
+                    }
+                });
+                println!("pass {turn}: {r:?} in {:.1} s", t.elapsed().as_secs_f32());
+            }
+        }
+        _ => eprintln!("queries, thumbs, scan, meta, sigs or index"),
     }
     eprintln!("{what} in {:.0?}", t.elapsed());
 }
@@ -71,7 +90,7 @@ fn main() {
 /// when its own photo is left out.
 fn sigs(dir: &Path, lib: &Library) {
     use std::{collections::HashMap, sync::Mutex};
-    use vrg_core::{sig, Writer};
+    use vrg_core::sig;
     let stored = Writer::new(dir).signatures().unwrap();
     let all: Vec<&Vec<u8>> = stored.values().flatten().collect();
     let todo: Vec<_> = lib.visible().filter(|p| !p.video && !p.tags.is_empty()).collect();

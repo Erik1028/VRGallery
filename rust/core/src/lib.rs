@@ -1,9 +1,12 @@
 //! VR Gallery's library, without a window.
 //!
 //! Reading works on a private copy of the database, so it never holds up the Python app or
-//! leaves files behind. Only write.rs changes the library, and only after backing it up.
+//! leaves files behind. Only write.rs changes the library, and only after backing it up;
+//! index.rs keeps it up to date through that.
 
+pub mod index;
 pub mod library;
+pub mod log;
 pub mod meta;
 pub mod query;
 pub mod scan;

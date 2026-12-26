@@ -3523,6 +3523,7 @@ dependencies = [
  "chrono",
  "flate2",
  "image",
+ "memchr",
  "rusqlite",
  "serde",
  "serde_json",

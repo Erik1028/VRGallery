@@ -5,6 +5,8 @@
 //!   --data-dir DIR    another library (a copy, for testing)
 //!   --bench FILE      scroll through the grid, write the frame times to FILE, and quit
 //!   --bin DIR         recycled photos go to this folder instead of the Recycle Bin (for testing)
+//!   --logs DIR        VRChat's logs are here (for testing)
+//!   --no-index        leave the library as it is (for testing)
 
 mod edit;
 mod files;
@@ -14,15 +16,22 @@ mod shell;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     path::PathBuf,
     sync::{mpsc, Arc, Mutex, RwLock},
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
-use vrg_core::{library, scan, thumbs::Thumbs, Filter, Library, Photo, Settings, Writer};
+use vrg_core::{
+    index::{self, Indexer},
+    library, log, scan,
+    thumbs::Thumbs,
+    Filter, Library, Photo, Settings, Writer,
+};
 
 pub struct Gallery {
     dir: PathBuf,
+    logs: PathBuf,
     bench: Option<PathBuf>,
     pub thumbs: Thumbs,
     pub edit: Writer,
@@ -30,14 +39,26 @@ pub struct Gallery {
     /// Tells `watch` to look now; true: at the folders too.
     wake: mpsc::Sender<bool>,
     lib: RwLock<Arc<Library>>,
+    /// New photos had a number of our own until they were indexed: that one -> the library's.
+    became: Mutex<HashMap<i64, i64>>,
     pub settings: RwLock<Settings>,
     /// "" while loading, "ok", or what went wrong.
     status: Mutex<String>,
+    /// What the indexer is at, for the corner of the window.
+    busy: Mutex<String>,
 }
 
 impl Gallery {
     pub fn lib(&self) -> Arc<Library> {
         self.lib.read().unwrap().clone()
+    }
+
+    fn busy(&self, app: &AppHandle, text: &str) {
+        let mut now = self.busy.lock().unwrap();
+        if *now != text {
+            *now = text.to_owned();
+            let _ = app.emit("busy", text);
+        }
     }
 
     /// We just changed the library, or (`files`) what is on disk.
@@ -47,7 +68,7 @@ impl Gallery {
 }
 
 /// Keeps the picture in memory equal to the database plus the disk, and tells the window.
-fn watch(app: AppHandle, wake: mpsc::Receiver<bool>) {
+fn watch(app: AppHandle, wake: mpsc::Receiver<bool>, looks: mpsc::Sender<scan::Scan>) {
     let g = app.state::<Gallery>();
     let mut fresh = scan::Fresh::default();
     let mut found = scan::Scan::default();
@@ -83,9 +104,12 @@ fn watch(app: AppHandle, wake: mpsc::Receiver<bool>) {
         if dirty && !(walked.is_none() && !found.roots.is_empty()) {
             show(&app, &base, &mut fresh, &found);
         }
-        if seen.is_some() && walked.is_none_or(|t| t.elapsed() > Duration::from_secs(10)) {
+        if seen.is_some() && walked.is_none_or(|t| t.elapsed() > Duration::from_secs(4)) {
             let folders = g.settings.read().unwrap().folders.clone();
             let look = scan::walk(&folders);
+            if walked.is_none() || look != found {
+                let _ = looks.send(look.clone());
+            }
             walked = Some(Instant::now());
             if look != found || dirty {
                 found = look;
@@ -106,9 +130,72 @@ fn show(app: &AppHandle, base: &Library, fresh: &mut scan::Fresh, found: &scan::
     let g = app.state::<Gallery>();
     let mut lib = base.clone();
     fresh.apply(&mut lib, found);
+    let old = g.lib();
+    let mut became = g.became.lock().unwrap();
+    if old.photos.iter().any(|p| p.id < 0) {
+        let now: HashMap<&str, i64> = lib.photos.iter().filter(|p| p.id > 0).map(|p| (p.path.as_str(), p.id)).collect();
+        became.extend(old.photos.iter().filter(|p| p.id < 0).filter_map(|p| Some((p.id, *now.get(p.path.as_str())?))));
+    }
+    lib.also(&became);
+    drop(became);
     if g.lib().fingerprint() != lib.fingerprint() || lib.photos.is_empty() {
         *g.lib.write().unwrap() = Arc::new(lib);
         let _ = app.emit("library", ());
+    }
+}
+
+/// Brings the library up to date, unless the Python app is open and does it.
+fn keep_up(app: AppHandle, looks: mpsc::Receiver<scan::Scan>) {
+    let g = app.state::<Gallery>();
+    let mut indexer = Indexer::new(&g.dir, &g.logs, &g.edit);
+    let (mut look, mut due) = (None, false);
+    // the logs grow all the time while VRChat runs; on their own they are worth a look now and then
+    let sizes = || log::find(&g.logs).iter().map(|p| p.metadata().map_or(0, |m| m.len())).collect::<Vec<_>>();
+    let (mut logs, mut looked) = (sizes(), Instant::now());
+    loop {
+        match looks.recv_timeout(Duration::from_secs(3)) {
+            Ok(l) => (look, due) = (Some(l), true),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+        }
+        while let Ok(l) = looks.try_recv() {
+            look = Some(l);
+        }
+        if looked.elapsed() > Duration::from_secs(300) {
+            looked = Instant::now();
+            let now = sizes();
+            due |= now != logs;
+            logs = now;
+        }
+        if index::other_app(&g.dir) {
+            g.busy(&app, "The old VR Gallery is open and adds new photos");
+            continue;
+        }
+        let Some(look) = look.as_ref().filter(|_| due) else {
+            g.busy(&app, "");
+            continue;
+        };
+        let said = Mutex::new(None::<Instant>);
+        let settings = g.settings.read().unwrap().clone();
+        let done = indexer.pass(&settings, look, &|what, i, n| {
+            let mut said = said.lock().unwrap();
+            if i == n || said.is_none_or(|t| t.elapsed() > Duration::from_millis(200)) {
+                *said = Some(Instant::now());
+                g.busy(&app, &if n > 1 { format!("{what} · {i} of {n}") } else { what.to_owned() });
+                g.changed(false);
+            }
+        });
+        match done {
+            Ok(r) => {
+                due = r.again;
+                g.busy(&app, "");
+                if r.changed {
+                    g.changed(false);
+                }
+            }
+            // busy or a full disk: what was done stays done, and the rest is tried again
+            Err(e) => g.busy(&app, &e),
+        }
     }
 }
 
@@ -123,6 +210,7 @@ fn boot(g: State<Gallery>) -> Value {
         .collect();
     json!({
         "status": *g.status.lock().unwrap(),
+        "busy": *g.busy.lock().unwrap(),
         "version": env!("CARGO_PKG_VERSION"),
         "accent": s.accent,
         "palette": s.palette,
@@ -151,6 +239,8 @@ struct Rows {
     rating: Vec<u8>,
     /// runs of the same day: [day, how many]
     days: Vec<(String, u32)>,
+    /// ids that are others now
+    became: Vec<(i64, i64)>,
 }
 
 // async: a search never holds up the window
@@ -171,6 +261,7 @@ fn query(g: State<Gallery>, filter: Filter) -> Rows {
         flags: found.iter().map(|p| u8::from(p.favorite) | u8::from(p.video) << 1 | u8::from(p.id < 0) << 2).collect(),
         rating: found.iter().map(|p| p.rating).collect(),
         days,
+        became: g.became.lock().unwrap().iter().map(|(a, b)| (*a, *b)).collect(),
     }
 }
 
@@ -229,11 +320,14 @@ fn main() {
         thumbs: Thumbs::new(&dir),
         edit: Writer::new(&dir),
         bin: value("--bin").map_or(files::Bin::Windows, files::Bin::Folder),
+        logs: value("--logs").unwrap_or_else(log::folder),
         wake,
         bench: value("--bench"),
         lib: Default::default(),
         settings: RwLock::new(settings),
+        became: Mutex::default(),
         status: Mutex::default(),
+        busy: Mutex::default(),
         dir,
     };
     let (small, large) = (serve::Pool::new(6), serve::Pool::new(3));
@@ -251,7 +345,12 @@ fn main() {
         ])
         .setup(|app| {
             let handle = app.handle().clone();
-            std::thread::spawn(move || watch(handle, woken));
+            let (looks, looked) = mpsc::channel();
+            std::thread::spawn(move || watch(handle, woken, looks));
+            let handle = app.handle().clone();
+            if !std::env::args().any(|a| a == "--no-index") {
+                std::thread::spawn(move || keep_up(handle, looked));
+            }
             Ok(())
         })
         .run(tauri::generate_context!())
