@@ -16,7 +16,7 @@
         "title": "VR Gallery",
         "width": 1280,
         "height": 820,
-        "minWidth": 760,
+        "minWidth": 840,
         "minHeight": 520,
         "center": true,
         "decorations": false,

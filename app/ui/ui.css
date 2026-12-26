@@ -57,7 +57,7 @@ h1 { font-size: 20px; font-weight: 650; white-space: nowrap; overflow: hidden; t
 .seg button { height: 26px; padding: 0 12px; border-radius: 7px; color: var(--dim); font-weight: 600; font-size: 12.5px; transition: background .15s, color .15s; }
 .seg button:hover { color: var(--text); }
 .seg button.on { background: var(--a); color: var(--on); }
-.search { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 11px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); color: var(--faint); flex: 0 1 260px; min-width: 90px; transition: border-color .15s; }
+.search { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 11px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); color: var(--faint); flex: 0 1000 260px; min-width: 90px; transition: border-color .15s; }
 .search:focus-within { border-color: var(--a); }
 .search .i { width: 15px; height: 15px; }
 .search input { all: unset; flex: 1; min-width: 0; color: var(--text); user-select: text; }

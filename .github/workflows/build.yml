@@ -50,9 +50,8 @@ jobs:
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File installer/make.ps1
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          "VRGallerySetup.exe", "VRGallery.exe" | ForEach-Object {
-            "$((Get-FileHash dist/$_ -Algorithm SHA256).Hash.ToLower())  $_"
-          } | Out-File dist/sha256.txt -Encoding ascii
+          $sums = "VRGallerySetup.exe", "VRGallery.exe" | ForEach-Object { "$((Get-FileHash dist/$_ -Algorithm SHA256).Hash.ToLower())  $_`n" }
+          Set-Content dist/sha256.txt (-join $sums) -NoNewline -Encoding ascii
 
       - uses: actions/upload-artifact@v7
         with:
