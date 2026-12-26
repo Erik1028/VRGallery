@@ -2,8 +2,8 @@
 
 Two halves:
 
-1. **VR Gallery side** — Settings ▸ *In-world frame*: pick a **frame folder** and
-   (optionally) a **publish command**. Then right-click any photo ▸ *Send to world frame*.
+1. **VR Gallery side** — Settings ▸ *Frame in my world*: pick a **frame folder** and
+   (optionally) a **publish command**. Then right-click any photo ▸ *Send to the frame in my world…*.
    The app writes `frame.jpg` + `frame.json` into that folder and runs your command.
    **VR Gallery never uploads anything by itself** — the folder and the command are yours.
 

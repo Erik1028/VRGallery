@@ -1,8 +1,7 @@
-# build output and environment
-.venv/
+# build output
+target/
 dist/
-build/
-*.spec
+app/gen/
 __pycache__/
 *.py[cod]
 

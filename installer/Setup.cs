@@ -1,6 +1,6 @@
 // VRGallerySetup.exe: the whole installer in one file, the way OrbitOverlaySetup.exe is.
 //
-// Compiled by make_installer.ps1 with the C# compiler that ships inside Windows (.NET
+// Compiled by make.ps1 with the C# compiler that ships inside Windows (.NET
 // Framework, so C# 5: no newer syntax here) -- nothing to download to build it, and nothing
 // to install to run it. The same source is built twice: with the app zipped inside it is the
 // installer; without a payload it is "Uninstall VR Gallery.exe", which travels in the app folder.
@@ -8,7 +8,8 @@
 // Per user, no administrator: %LOCALAPPDATA%\Programs\VRGallery, a Start menu entry, an
 // optional desktop one, and a line in Settings > Apps.
 //
-// It owns ONLY what it put there (the top-level names in the payload). An update moves those
+// It owns ONLY what it put there (the top-level names in the payload, and _internal, where the
+// Python versions before 3.0 kept their parts). An update moves those
 // aside, moves the new ones in, and puts the old ones back if anything fails; the uninstaller
 // removes those and the folder only once it is empty. The photo library lives next door in
 // %LOCALAPPDATA%\VRGallery, and a folder holding one is refused as a place to install to.
@@ -18,6 +19,7 @@
 //   --no-shortcuts     leave the desktop and the Start menu alone
 //   --no-register      leave Settings > Apps alone
 //   --launch           start the app afterwards (quiet mode)
+//   --library <folder> the library of the app that is running there, for testing
 //   --shot <png>       draw the window's page into a file and exit (--page 0..3)
 using System;
 using System.Collections.Generic;
@@ -36,7 +38,7 @@ using Microsoft.Win32;
 
 static class Setup
 {
-    public const string AppName = "VR Gallery", Slug = "VRGallery", Exe = "VRGallery.exe";
+    public const string AppName = "VR Gallery", Slug = "VRGallery", Exe = "VRGallery.exe", OldParts = "_internal";
     public const string Uninstaller = "Uninstall VR Gallery.exe", OldUninstaller = "Uninstall VR Gallery.cmd";
     const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\VRGallery";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -60,6 +62,9 @@ static class Setup
 
     static string Local { get { return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData); } }
     public static string DataDir { get { return Path.Combine(Local, Slug); } }
+    /// The web view's own files (tauri.conf.json: identifier).
+    static string BrowserDir { get { return Path.Combine(Local, "vrgallery.desktop"); } }
+    static string _library = DataDir;
     static string DesktopLink { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), AppName + ".lnk"); } }
     static string StartLink { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppName + ".lnk"); } }
 
@@ -173,7 +178,8 @@ static class Setup
         List<string> aside = new List<string>(), placed = new List<string>();
         try
         {
-            IEnumerable<string> names = Directory.GetFileSystemEntries(fresh).Select(Path.GetFileName).Concat(new[] { OldUninstaller }).Distinct();
+            List<string> names = Directory.GetFileSystemEntries(fresh).Select(Path.GetFileName).Concat(new[] { OldUninstaller }).Distinct().ToList();
+            if (OldPython(dir)) names.Add(OldParts);
             foreach (string name in names)
             {
                 if (!Exists(Path.Combine(dir, name))) continue;
@@ -195,6 +201,9 @@ static class Setup
             throw;
         }
     }
+
+    /// A version before 3.0 is in there, with its folder of parts.
+    static bool OldPython(string dir) { return Installed(dir) && File.Exists(Path.Combine(dir, OldParts, "base_library.zip")); }
 
     static bool Exists(string p) { return File.Exists(p) || Directory.Exists(p); }
 
@@ -234,12 +243,24 @@ static class Setup
             try
             {
                 if (!Same(p.MainModule.FileName, exe)) continue;
-                p.Kill();
+                // since 3.0 it can be asked, and then it leaves no dead icon in the tray
+                if (!Ask() || !p.WaitForExit(5000)) p.Kill();
                 p.WaitForExit(10000);
             }
             catch (Exception) { }
             finally { p.Dispose(); }
         }
+    }
+
+    /// app/src/shell.rs listens: one name for each library.
+    static bool Ask()
+    {
+        try
+        {
+            string name = "VRGalleryRustQuit" + _library.ToLowerInvariant().Replace('\\', '_').Replace('/', '_').Replace(':', '_');
+            using (EventWaitHandle e = EventWaitHandle.OpenExisting(name)) return e.Set();
+        }
+        catch (Exception) { return false; }
     }
 
     static void Link(string path, string exe, string dir)
@@ -299,14 +320,16 @@ static class Setup
         {
             using (RegistryKey run = Registry.CurrentUser.OpenSubKey(RunKey, true))
             {
-                string cmd = run == null ? null : run.GetValue(Slug) as string;
-                if (cmd != null && cmd.IndexOf(exe, StringComparison.OrdinalIgnoreCase) >= 0) run.DeleteValue(Slug, false);
+                string cmd = run == null ? null : run.GetValue(AppName) as string;
+                if (cmd != null && cmd.IndexOf(exe, StringComparison.OrdinalIgnoreCase) >= 0) run.DeleteValue(AppName, false);
             }
             string at = null;
             using (RegistryKey k = Registry.CurrentUser.OpenSubKey(UninstallKey)) at = k == null ? null : k.GetValue("InstallLocation") as string;
             if (at != null && Same(at, dir)) Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
         }
-        foreach (string name in new[] { "_internal", OldUninstaller, Uninstaller, Exe }) Wipe(Path.Combine(dir, name));
+        if (OldPython(dir)) Wipe(Path.Combine(dir, OldParts));
+        foreach (string name in new[] { OldUninstaller, Uninstaller, Exe }) Wipe(Path.Combine(dir, name));
+        if (register) Wipe(BrowserDir);
         try { Directory.Delete(dir); } catch (Exception) { }      // only when nothing else is in it
         if (File.Exists(exe)) throw new IOException("Some files are still in use. Close VR Gallery and try again.");
     }
@@ -335,6 +358,7 @@ static class Setup
     {
         bool quiet = args.Contains("--quiet"), links = !args.Contains("--no-shortcuts"), reg = !args.Contains("--no-register");
         string dir = Arg(args, "--dir");
+        _library = Arg(args, "--library") ?? DataDir;
         Application.EnableVisualStyles();
         try
         {

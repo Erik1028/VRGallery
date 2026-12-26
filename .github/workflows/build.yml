@@ -1,0 +1,83 @@
+# Builds and tests the app on every push. A v* tag also gets a draft release with the files attached;
+# it is published by hand, once somebody has looked at it.
+name: Build
+
+on:
+  push:
+    branches: [main, rust]
+    tags: ["v*"]
+    paths-ignore: ["site/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0        # the tests take the Python app out of the tag v2.24.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-
+
+      - name: Unit tests
+        run: cargo test --release --locked
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Installer
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File installer/make.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          "VRGallerySetup.exe", "VRGallery.exe" | ForEach-Object {
+            "$((Get-FileHash dist/$_ -Algorithm SHA256).Hash.ToLower())  $_"
+          } | Out-File dist/sha256.txt -Encoding ascii
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VRGallery
+          path: dist/
+
+      - name: Install, update, uninstall
+        # with shortcuts and registry, on a PC that never had it, and over the last Python version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pip install aiohttp pillow
+          gh release download v2.24.0 -p VRGallerySetup.exe -D old
+          python tools/setup.py dist/VRGallerySetup.exe old/VRGallerySetup.exe --full
+
+      - name: The window
+        run: |
+          python tools/fresh.py dist/VRGallery.exe shots
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tools/narrow.py dist/VRGallery.exe shots
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python tools/edit.py dist/VRGallery.exe shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: shots/
+          if-no-files-found: ignore
+
+      - name: Draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create ${{ github.ref_name }} --draft --verify-tag --title "VR Gallery ${{ github.ref_name }}" --notes "" dist/VRGallerySetup.exe dist/VRGallery.exe dist/sha256.txt
