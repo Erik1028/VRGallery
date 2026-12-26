@@ -106,16 +106,28 @@ pub fn recycle(g: State<Gallery>, ids: Vec<i64>) -> Answer<Value> {
 /// -> the photos that went, and what kept the others
 pub fn to_bin(g: &Gallery, ids: &[i64]) -> (Vec<i64>, String) {
     let all = paths(g, ids);
-    let (gone, mut error) = g.bin.recycle(&all.iter().map(|x| x.1.clone()).collect::<Vec<_>>());
+    let (gone, error) = g.bin.recycle(&all.iter().map(|x| x.1.clone()).collect::<Vec<_>>());
     let gone: HashSet<String> = gone.into_iter().collect();
     let done: Vec<i64> = all.iter().filter(|x| gone.contains(&x.1)).map(|x| x.0).collect();
     if let Ok(ids) = known(g, &done) {
-        // the files are already in the bin: a note that could not be written is worth saying
-        if let Err(e) = g.edit.recycled(&ids) {
-            error = e;
+        // the files are in the bin already: a note that cannot be written now is written later
+        if g.edit.recycled(&ids).is_err() {
+            g.unnoted.lock().unwrap_or_else(PoisonError::into_inner).extend(ids);
         }
     }
     (done, error)
+}
+
+/// What the database would not take when it happened: these were recycled.
+pub fn note_later(g: &Gallery) {
+    let mut late = g.unnoted.lock().unwrap_or_else(PoisonError::into_inner);
+    if late.is_empty() {
+        return;
+    }
+    let away: Vec<i64> = paths(g, &late).into_iter().filter(|x| !Path::new(&x.1).exists()).map(|x| x.0).collect();
+    if away.is_empty() || g.edit.recycled(&away).is_ok() {
+        late.clear();
+    }
 }
 
 #[tauri::command(async)]

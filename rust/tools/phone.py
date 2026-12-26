@@ -207,6 +207,18 @@ async def main():
             place2 = json.load(open(os.path.join(LIB, "window-rust.json")))
             check("in the same place", place2 == place, place2 if place2 != place else "")
 
+            print("   -- a database that takes nothing")
+            import sqlite3
+            busy = sqlite3.connect(os.path.join(LIB, "vrgallery.db"), isolation_level=None)
+            busy.execute("BEGIN IMMEDIATE")
+            s, b = await act("recycle", key=new, ids=[12, 13])
+            busy.execute("ROLLBACK")
+            busy.close()
+
+            async def noted():
+                return sql("SELECT COUNT(*) FROM photos WHERE id IN (12,13) AND missing=1 AND deleted_at != ''") == [(2,)]
+            check("photos recycled meanwhile are among the deleted ones as soon as it does", s == 200 and sorted(b["removed"]) == [12, 13] and await until(noted) is not None, f"{s} {b}")
+
             print("   -- guessing")
             old = [(await ask("/t/1"))[0].status for _ in range(40)]
             check("a phone with the old link is not guessing", set(old) == {403} and (await ask("/api/info", key=new))[0].status == 200)

@@ -62,6 +62,8 @@ pub struct Gallery {
     status: Mutex<String>,
     /// What the indexer is at, for the corner of the window.
     busy: Mutex<String>,
+    /// Recycled, but the library does not say so yet.
+    pub unnoted: Mutex<Vec<i64>>,
     /// Held while files change places, so the indexer does not take one for new half way.
     pub moving: Mutex<()>,
 }
@@ -93,6 +95,7 @@ fn watch(app: AppHandle, wake: mpsc::Receiver<bool>, looks: mpsc::Sender<scan::S
     let (mut base, mut seen) = (Library::default(), None);
     let mut walked: Option<Instant> = None;
     loop {
+        edit::note_later(&g);
         let now = library::stamp(&g.dir);
         let mut dirty = false;
         if seen.as_ref() != Some(&now) {
@@ -436,6 +439,7 @@ fn main() {
         status: Mutex::default(),
         busy: Mutex::default(),
         moving: Mutex::default(),
+        unnoted: Mutex::default(),
         dir,
     };
     let (small, large) = (serve::Pool::new(6), serve::Pool::new(3));
